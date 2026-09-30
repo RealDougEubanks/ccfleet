@@ -150,3 +150,27 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** If a watchdog is ever wanted, make it a separate opt-in that respects an explicit Kill. Keep all writes to `autostart.json` inside `setAutostart`, which serializes them.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Per-project claude settings (model, effort, permission prompts) live in `project-settings.json` in ccfleet's state directory, not in a file inside each repo.
+- **Why:** A file in the repo would travel with it. Anyone who can get a repo cloned onto this machine could commit a setting that turns on `--dangerously-skip-permissions` for their own code. Keeping the overrides in ccfleet's state directory means only someone with dashboard access can change them. For the same reason, creating or cloning a repo clears any autostart entry or override stored under that folder name: they belonged to an earlier repo and must not be inherited by a new one. A corrupt settings file blocks session starts instead of falling back to defaults, because falling back could quietly change a project's permission mode.
+- **How to apply:** Do not add a per-repo config file that ccfleet reads for launch flags. New per-project options go through `lib/projectSettings.js` and its schema.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Dashboard clones accept only `https://`, `ssh://`, and scp-style `user@host:path` URLs, refuse HTTPS URLs with embedded credentials, and never write into a folder that already exists.
+- **Why:** git's `ext::` transport runs an arbitrary command, `file://` and local paths would let the dashboard copy any repo the ccfleet account can read, and hosts starting with `-` have been used to inject ssh options. `GIT_ALLOW_PROTOCOL=https:ssh` enforces the same list inside git. Plain `http://` is refused so code is never fetched without transport security. Tokens in URLs are refused because git stores the URL in `.git/config` and ccfleet logs it. The target folder is created with a non-recursive `mkdir` before git runs, so "already exists" is decided atomically and a race between two requests cannot land one clone on top of another. Recovering from a name clash (deleting the old folder, choosing another name) is left to the user outside the dashboard on purpose; a delete button would be the most destructive control in the app.
+- **How to apply:** If `http://` or another transport is ever needed for a LAN git server, add it to both `validateCloneUrl` and `GIT_ALLOW_PROTOCOL` and record it here. Keep the reserve-then-clone order in `startClone`.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** `POST /api/projects/clone` returns 202 and runs git in the background; the dashboard polls `GET /api/clones`. Jobs are held in memory, at most three run at once, each is limited to 30 minutes, and finished jobs are kept for 15 minutes.
+- **Why:** Cloudflare ends proxied requests after 100 seconds, so a synchronous clone of a large repo would show an error while git carried on. Background jobs report the real outcome. Memory is enough for a single-user tool; a restart mid-clone leaves a partial folder, which the runbook covers, and persisting jobs to resume them is not worth the complexity. Three concurrent clones bound disk and network use from a stray double-click or a script.
+- **How to apply:** If clones need to survive restarts, persist the job list in the state directory and remove partial folders on startup, and update the runbook entry.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29

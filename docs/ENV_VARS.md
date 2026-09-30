@@ -19,16 +19,17 @@ cp .env.example .env
 |----------|----------|---------|-------------|---------|
 | `PORT` | no | `3001` | HTTP port the Express server binds to | `server.js` |
 | `GIT_ROOT` | yes | — | Absolute path to the directory of git project subdirectories | `server.js`, `lib/projects.js` |
-| `CLAUDE_MODEL` | no | `claude-sonnet-4-6` | Model name passed to `claude --model` | `lib/claude.js` |
-| `CLAUDE_EFFORT` | no | `medium` | Effort level passed to `claude --effort`. Must be `low`, `medium`, `high`, or `highest` | `lib/claude.js` |
-| `CLAUDE_SKIP_PERMISSIONS` | no | `false` | Set to `true` to pass `--dangerously-skip-permissions` to every claude session. **Disables all permission prompts — claude can read, write, and delete any file your account can access without asking.** Only enable if you fully understand and accept the risk. Never set on a shared machine. | `lib/claude.js` |
+| `CLAUDE_MODEL` | no | `claude-sonnet-4-6` | Model name passed to `claude --model`. A project's Settings dialog can override it | `lib/claude.js` |
+| `CLAUDE_EFFORT` | no | `medium` | Effort level passed to `claude --effort`. Must be `low`, `medium`, `high`, or `highest`. A project's Settings dialog can override it | `lib/claude.js` |
+| `CLAUDE_SKIP_PERMISSIONS` | no | `false` | Set to `true` to pass `--dangerously-skip-permissions` to every claude session. **Disables all permission prompts — claude can read, write, and delete any file your account can access without asking.** Only enable if you fully understand and accept the risk. Never set on a shared machine. A project's Settings dialog can override it in either direction, so you can leave this off and turn prompts off only for the projects that need it | `lib/claude.js` |
 | `REMOTE_CONTROL_PREFIX` | no | `os.hostname()` | Host prefix prepended to the per-session `--remote-control` identifier. Defaults to the machine hostname. Set this explicitly if the hostname is long, ambiguous, or changes (e.g. DHCP) | `lib/claude.js` |
 | `TTYD_URL` | no | empty | URL of the optional `ttyd` browser terminal. Attach button hidden when unset | `server.js` |
 | `REMOTE_CONTROL_URL` | no | `https://claude.ai/code` | URL the Open button deep-links to | `server.js` |
 | `LOG_LEVEL` | no | `info` | `pino` log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) | `lib/logger.js` |
-| `CCFLEET_STATE_DIR` | no | macOS: `~/Library/Application Support/ccfleet`; elsewhere: `$XDG_STATE_HOME/ccfleet` or `~/.local/state/ccfleet` | Absolute path where ccfleet keeps its own state (`autostart.json`). A relative path is rejected. Set it under Docker to a mounted volume so the Start at boot list survives container recreation | `lib/autostart.js` |
+| `CCFLEET_STATE_DIR` | no | macOS: `~/Library/Application Support/ccfleet`; elsewhere: `$XDG_STATE_HOME/ccfleet` or `~/.local/state/ccfleet` | Absolute path where ccfleet keeps its own state (`autostart.json`, `project-settings.json`). A relative path is rejected. Set it under Docker to a mounted volume so the Start at boot list and per-project settings survive container recreation | `lib/stateDir.js` |
 | `BASIC_AUTH_USER` | no | — | Username for optional HTTP Basic authentication. Both this and `BASIC_AUTH_PASS` must be set to enable basic auth | `lib/auth.js` |
 | `BASIC_AUTH_PASS` | no | — | Password for optional HTTP Basic authentication | `lib/auth.js` |
+| `GIT_SSH_COMMAND` | no | `ssh -o BatchMode=yes` for clones | Standard git variable. When set, dashboard clones use it as-is instead of ccfleet's default. Keep `BatchMode=yes` in it, or an unknown host key or passphrase prompt will hang the clone until its 30-minute limit | `lib/repos.js` |
 
 ## Variables that must not be set
 

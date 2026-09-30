@@ -9,6 +9,8 @@
   --ok: #2da44e;
   --warn: #bf8700;
   --unknown: #8a8a8a;
+  --danger-text: #b3261e;
+  --warn-text: #7a5600;
   --radius: 10px;
   --tap: 44px;
 }
@@ -21,6 +23,8 @@
     --card: #181b22;
     --border: #2a2f3a;
     --accent: #5b9dff;
+    --danger-text: #ff8a80;
+    --warn-text: #e3b341;
   }
 }
 
@@ -155,6 +159,40 @@ h2 {
 .badge.idle { background: var(--warn); }
 .badge.unknown { background: var(--unknown); }
 .badge.failed { background: var(--danger); text-transform: none; }
+/* Fixed colors: white text on the dark-mode accent would miss WCAG AA. */
+.badge.cloning { background: #1f6feb; text-transform: none; }
+.badge.prompts-off { background: var(--danger); text-transform: none; }
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.section-head h2 { margin: 0; }
+
+.section-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.row.clone-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.row-detail {
+  color: var(--muted);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+button.has-overrides { border-color: var(--accent); }
 
 .row-name {
   display: flex;
@@ -332,3 +370,57 @@ footer {
 }
 
 #env-content:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.form-dialog {
+  max-width: 460px;
+  width: min(460px, 95vw);
+}
+
+.form-dialog code {
+  font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+  font-size: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.field > span { font-weight: 600; }
+
+.field small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field input,
+.field select {
+  min-height: var(--tap);
+  padding: 0 10px;
+  font-size: 15px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  width: 100%;
+}
+
+.field input:focus,
+.field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.field input:user-invalid { border-color: var(--danger); }
+
+.dialog-error,
+.dialog-warning {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid;
+}
+
+.dialog-error { color: var(--danger-text); border-color: var(--danger); }
+.dialog-warning { color: var(--warn-text); border-color: var(--warn); }

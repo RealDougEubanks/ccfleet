@@ -223,6 +223,91 @@ Turns autostart on or off for one project. Requires `Content-Type: application/j
 
 **Storage:** `autostart.json` in ccfleet's state directory: `~/Library/Application Support/ccfleet/` on macOS, `$XDG_STATE_HOME/ccfleet/` or `~/.local/state/ccfleet/` elsewhere, or `CCFLEET_STATE_DIR` if set. The directory is created `0700` and the file is written atomically with mode `0600`. Format: `{ "version": 1, "projects": ["name", ...] }`.
 
+### `GET /api/settings`
+
+Returns the global claude settings from the environment and every project's overrides.
+
+**Response:**
+```json
+{
+  "defaults": { "model": "claude-sonnet-4-6", "effort": "medium", "skip_permissions": false },
+  "projects": {
+    "ops-support": { "skip_permissions": true },
+    "bookmarkminder": { "model": "claude-opus-5-5", "effort": "high" }
+  }
+}
+```
+
+A project with no overrides is absent from `projects`. A key missing from a project's entry inherits the default. 500 with `code` `SETTINGS_FILE_INVALID`, `SETTINGS_FILE_UNREADABLE`, or `INVALID_STATE_DIR` when the state file cannot be used.
+
+### `PUT /api/projects/:project_name/settings`
+
+Replaces one project's overrides. Requires `Content-Type: application/json`. All three keys are required; `null` means "inherit the default".
+
+**Request:**
+```json
+{ "model": "claude-opus-5-5", "effort": null, "skip_permissions": true }
+```
+
+**Behavior:**
+- `model` must match `[a-zA-Z0-9._-]+`, at most 64 characters. `effort` is one of `low`, `medium`, `high`, `highest`. `skip_permissions` is a boolean.
+- 400 for an invalid project name, a missing or extra key, or a value of the wrong type or format
+- 415 without a JSON content type
+- 404 when setting overrides on a project that does not exist. Setting all three to `null` always succeeds, so entries for deleted projects can be cleared.
+- 422 when a new entry would exceed 200 projects
+- 500 with a `code` when the state file is corrupt or unreadable; the file is never overwritten in that case
+- 200 on success: `{ "project_name": "...", "overrides": { ...non-null keys only... } }`
+- Every change is logged as `settings_updated`; turning prompts off logs at `warn`.
+
+**Effect:** overrides are applied by `POST /api/sessions`, autostart, and `POST /api/projects/:name/sessions/reload`. A running session keeps its old flags until it is reloaded or restarted. If the settings file is corrupt, session starts fail with a 500 and the file's error `code` instead of silently falling back to the defaults.
+
+**Storage:** `project-settings.json` in the state directory, same permissions and atomic write as `autostart.json`. Format: `{ "version": 1, "projects": { "<name>": { "model"?: ..., "effort"?: ..., "skip_permissions"?: ... } } }`. It is deliberately not stored in the repo, so a cloned repo cannot enable `--dangerously-skip-permissions` for itself.
+
+### `POST /api/projects`
+
+Creates an empty repository: `mkdir GIT_ROOT/<name>` (not recursive) followed by `git init`. No remote, no commit. Requires `Content-Type: application/json`.
+
+**Request:**
+```json
+{ "name": "new-agent" }
+```
+
+**Behavior:**
+- `name` must start with a letter or digit, use only `[a-zA-Z0-9._-]`, and be at most 64 characters. 400 otherwise (`code: INVALID_PROJECT`).
+- 409 with `code: PROJECT_EXISTS` when anything (folder, file, or symlink) already has that name. The existing entry is not touched. The check is the `mkdir` call itself, so two requests racing for one name cannot both succeed.
+- Before `git init`, any autostart entry or settings overrides left under that name by an earlier, deleted repo are cleared.
+- If `git init` or the cleanup fails, the new folder is removed and the error returned.
+- 201 on success: `{ "project_name": "new-agent" }`
+
+### `POST /api/projects/clone`
+
+Starts a `git clone` in the background. Requires `Content-Type: application/json`.
+
+**Request:**
+```json
+{ "url": "git@github.com:owner/repo.git", "name": "optional-folder-name" }
+```
+
+**Behavior:**
+- `url` must be `https://host/path`, `ssh://[user@]host[:port]/path`, or `user@host:path`, printable ASCII with no spaces, at most 2048 characters. Refused with 400 and `code: INVALID_CLONE_URL`: `http://`, `file://`, local paths, `ext::` and other transports, hosts or users starting with `-`, a query string or fragment, and any user name or password in an HTTPS URL. Rejections are logged as `clone_url_rejected`.
+- `name` defaults to the last path segment of the URL without `.git`, and follows the same rules as `POST /api/projects`.
+- 409 with `code: PROJECT_EXISTS` when the folder already exists. git is not run and nothing on disk changes. The message tells the user to remove the old folder themselves or clone by hand into a different name; the dashboard offers neither.
+- 429 with `code: CLONE_LIMIT` when three clones are already running.
+- 202 on success with the job: `{ "project_name", "url", "status": "cloning", "started_at", "finished_at": null, "error": null }`
+
+**Clone run:** the target folder is created first, then `git clone --quiet -- <url> <folder>` runs into it with `GIT_TERMINAL_PROMPT=0`, `GIT_ALLOW_PROTOCOL=https:ssh`, and `GIT_SSH_COMMAND=ssh -o BatchMode=yes` (unless the operator set their own `GIT_SSH_COMMAND`). The time limit is 30 minutes. On failure the folder is removed, then the job is marked `failed` with the last `fatal:` line from git (control characters stripped, at most 300 characters). While a clone runs, the project is left out of `GET /api/projects` and `POST /api/sessions` returns 409 for it. Clones are not resumed after a ccfleet restart; see the runbook.
+
+### `GET /api/clones`
+
+Lists clone jobs: running ones, plus finished or failed ones for 15 minutes after they end. Kept in memory only.
+
+**Response:**
+```json
+{ "clones": [ { "project_name": "repo", "url": "https://github.com/owner/repo.git", "status": "failed", "started_at": "...", "finished_at": "...", "error": "fatal: repository 'https://github.com/owner/repo.git/' not found" } ] }
+```
+
+`status` is `cloning`, `done`, or `failed`.
+
 ### `GET /healthz`
 
 Liveness probe. Returns `200 {"status":"ok"}` whenever the process is up. No auth required.
@@ -280,6 +365,7 @@ Single-page app. Three sections, top to bottom:
 - Buttons per card:
   - **Open** — deep-links to `https://claude.ai/code` (Remote Control surface) in a new tab
   - **Attach (terminal)** — opens ttyd in a new tab attached to this session
+  - **Settings** — see Available Projects
   - **Kill** — opens a confirm dialog, then `DELETE`s the session
   - **Start at boot** checkbox — see Available Projects
 - If no sessions are running, show a friendly empty state.
@@ -290,6 +376,10 @@ Single-page app. Three sections, top to bottom:
 - Tapping "Start session" calls `POST /api/sessions`, then optimistically moves the project to the Active Sessions section
 - A **Start at boot** checkbox on every row and card calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.
+- A **Settings** button on every row and card opens a dialog with Model (text, blank = default), Effort, and Permission prompts (Default / On / Off). Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
+- The button reads **Settings •** when the project has overrides. A red **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
+- **New repo** and **Clone repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
+- Running clones appear at the top of the list with a **cloning…** badge and their URL. Failed clones show **clone failed** and git's error until the job expires. A toast reports when a clone started from this page finishes or fails.
 
 ### Mobile Layout
 - Single column always — no responsive tricks needed
@@ -333,6 +423,10 @@ ccfleet/
 ├── lib/
 │   ├── projects.js      ← scan ~/git for repos
 │   ├── tmux.js          ← wrappers for tmux ls / new / kill
+│   ├── autostart.js     ← Start at boot list and startup run
+│   ├── projectSettings.js ← per-project claude overrides
+│   ├── repos.js         ← create empty repos, background git clone
+│   ├── stateDir.js      ← state directory and atomic JSON writes
 │   └── auth.js          ← basic auth middleware
 ├── public/
 │   ├── index.html

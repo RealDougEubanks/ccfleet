@@ -10,6 +10,7 @@ const {
   buildRemoteControlName,
   encodeProjectPath,
   ensureProjectTrusted,
+  globalClaudeSettings,
   hasExistingSession,
 } = require('../lib/claude');
 
@@ -201,6 +202,62 @@ test('every token buildClaudeCommand emits is safe to join with spaces', () => {
   for (const token of args) {
     assert.match(token, /^[a-zA-Z0-9._-]+$/, `unsafe token: ${JSON.stringify(token)}`);
   }
+});
+
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test('buildClaudeCommand per-project overrides win over the global env', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-sonnet-4-6', CLAUDE_EFFORT: 'medium' }, () => {
+    const args = buildClaudeCommand({
+      remoteControlName: 'MacMini-x',
+      continueExisting: false,
+      overrides: { model: 'claude-opus-5-5', effort: 'high' },
+    });
+    assert.deepEqual(args.slice(args.indexOf('--model'), args.indexOf('--model') + 4), ['--model', 'claude-opus-5-5', '--effort', 'high']);
+  });
+});
+
+test('buildClaudeCommand falls back to the env for keys the overrides leave out', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-haiku-4-5', CLAUDE_EFFORT: 'low' }, () => {
+    const args = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { effort: 'high' } });
+    assert.ok(args.includes('claude-haiku-4-5'));
+    assert.ok(args.includes('high'));
+  });
+});
+
+test('buildClaudeCommand skip_permissions override turns prompts off and on per project', () => {
+  withEnv({ CLAUDE_SKIP_PERMISSIONS: 'false' }, () => {
+    const on = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { skip_permissions: true } });
+    assert.ok(on.includes('--dangerously-skip-permissions'));
+  });
+  withEnv({ CLAUDE_SKIP_PERMISSIONS: 'true' }, () => {
+    const off = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { skip_permissions: false } });
+    assert.ok(!off.includes('--dangerously-skip-permissions'));
+  });
+});
+
+test('buildClaudeCommand rejects unsafe override values', () => {
+  for (const overrides of [{ model: 'x; rm -rf ~' }, { model: 'm'.repeat(65) }, { model: 42 }, { effort: 'max' }]) {
+    assert.throws(() => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides }), JSON.stringify(overrides));
+  }
+});
+
+test('globalClaudeSettings reports the env values and defaults', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-opus-5-5', CLAUDE_EFFORT: 'high', CLAUDE_SKIP_PERMISSIONS: 'true' }, () => {
+    assert.deepEqual(globalClaudeSettings(), { model: 'claude-opus-5-5', effort: 'high', skip_permissions: true });
+  });
+  assert.deepEqual(globalClaudeSettings(), { model: 'claude-sonnet-4-6', effort: 'medium', skip_permissions: false });
 });
 
 test('encodeProjectPath converts slashes to dashes', () => {

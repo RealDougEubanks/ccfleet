@@ -34,7 +34,7 @@ git clone <repo-url>
 cd ccfleet
 npm ci --omit=dev
 cp .env.example .env   # fill in GIT_ROOT at minimum
-npm test               # 119/119 should pass
+npm test               # 171/171 should pass
 npm start
 ```
 
@@ -104,6 +104,9 @@ graph LR
 | `lib/git.js` | Extracts the project name from `git remote get-url origin` |
 | `lib/claude.js` | Builds the `claude` launch command and checks for prior session history |
 | `lib/autostart.js` | Stores the Start at boot list and starts those sessions when ccfleet starts |
+| `lib/projectSettings.js` | Stores per-project model, effort, and permission-prompt overrides |
+| `lib/repos.js` | Creates empty repos and runs `git clone` jobs, never over an existing folder |
+| `lib/stateDir.js` | Locates ccfleet's state directory and writes its JSON files atomically |
 | `lib/health.js` | Synthetic probes for `tmux`, `claude`, and `GIT_ROOT` |
 | `lib/sanitize.js` | Strict input validators (project names, session names) |
 | `public/` | Static frontend (vanilla JS, no build step) |
@@ -118,7 +121,7 @@ graph LR
 | Command | What it does |
 |---------|--------------|
 | `npm ci --omit=dev` | Install production dependencies (use `npm ci` for dev/test) |
-| `npm test` | Run the unit test suite (119 tests) |
+| `npm test` | Run the unit test suite (171 tests) |
 | `npm run lint` | Run ESLint across all source files |
 | `npm start` | Start the Express server |
 | `docker compose up -d` | Run in Docker — **Linux hosts only** (see `Dockerfile`, `docker-compose.yml`) |
@@ -161,7 +164,7 @@ See [`docs/ENV_VARS.md`](docs/ENV_VARS.md) for the full reference.
 | `TTYD_URL` | no | URL of optional `ttyd` terminal |
 | `REMOTE_CONTROL_URL` | no | Override for the Open button (default `https://claude.ai/code`) |
 | `LOG_LEVEL` | no | `pino` log level (default `info`) |
-| `CCFLEET_STATE_DIR` | no | Absolute path for ccfleet's own state (the autostart list). Defaults to `~/Library/Application Support/ccfleet` on macOS, `~/.local/state/ccfleet` elsewhere |
+| `CCFLEET_STATE_DIR` | no | Absolute path for ccfleet's own state (the autostart list and per-project settings). Defaults to `~/Library/Application Support/ccfleet` on macOS, `~/.local/state/ccfleet` elsewhere |
 
 ## Start sessions at boot
 
@@ -188,6 +191,25 @@ On an SSH-only machine the CLI stores this login in `~/.claude/.credentials.json
 
 `/health` checks that a login is present and readable. It can't tell whether a login has expired; if sessions stop authenticating, repeat the `/login` step above.
 
+## Per-project settings
+
+Each project row and session card has a **Settings** button. It overrides `CLAUDE_MODEL`, `CLAUDE_EFFORT`, and `CLAUDE_SKIP_PERMISSIONS` for that project only. Leave a field on **Default** to keep using the value from `.env`. Changes apply the next time the session starts; on a running session, **Save & reload** restarts claude in place with `--continue`.
+
+- A project that has any override shows **Settings •**. A project whose sessions will run without permission prompts, from an override or from the global setting, shows a red **prompts off** badge.
+- Overrides are stored in `project-settings.json` in the same state directory as the autostart list, not inside the repo. A repo you clone therefore cannot switch off permission prompts for itself.
+- Creating or cloning a repo clears any autostart entry or overrides left behind by an earlier repo with the same folder name.
+
+## Create or clone a repo
+
+**New repo** (next to Available projects) creates `GIT_ROOT/<name>` and runs `git init` in it. No remote is added and nothing is committed.
+
+**Clone repo** runs `git clone` into `GIT_ROOT`. The folder name comes from the URL unless you type one.
+
+- ccfleet never writes into a folder that already exists. If the name is taken, the clone is refused with a 409 and nothing on disk changes. Either remove the old folder yourself, or clone by hand into a different folder name. ccfleet does not offer either from the dashboard on purpose.
+- Only `https://`, `ssh://`, and `git@host:owner/repo` URLs are accepted. `http://`, `file://`, local paths, and git's `ext::` transport are refused, and so are HTTPS URLs with a user name or token in them, because git would save it in `.git/config`.
+- git runs with no terminal, so it cannot ask for a password. For a private HTTPS repo, set up a credential helper for the account ccfleet runs as (`gh auth setup-git`, or the macOS keychain helper). For SSH, the key must load without a passphrase prompt and the host must already be in `known_hosts` (`ssh -T git@github.com` once, by hand).
+- Clones run in the background, up to three at a time, with a 30-minute limit each. The project shows **cloning…** until git finishes. If git fails, the partial folder is removed and the row shows **clone failed** with git's error for 15 minutes.
+
 ## ⚠ Warning: CLAUDE_SKIP_PERMISSIONS
 
 > **Do not set `CLAUDE_SKIP_PERMISSIONS=true` unless you fully understand what it does and accept all responsibility for the consequences.**
@@ -195,6 +217,8 @@ On an SSH-only machine the CLI stores this login in `~/.claude/.credentials.json
 When enabled, every claude session launched by ccfleet receives the `--dangerously-skip-permissions` flag. This disables all permission prompts — claude can read, write, execute, and delete any file your user account can access, on any project, without asking first. There is no undo for deleted or overwritten files.
 
 This flag exists for specific automated or headless workflows where interactive prompts are not possible. For normal use, leave it unset. The name "dangerously" is not a formality.
+
+If only one or two projects need it, leave the global setting off and turn prompts off for those projects in their **Settings** dialog instead.
 
 ## Troubleshooting
 
@@ -206,6 +230,9 @@ This flag exists for specific automated or headless workflows where interactive 
 | New session "starts" but is invisible in Remote Control | Claude blocked on workspace-trust dialog | ccfleet pre-trusts new projects; if it still happens, `tmux attach -t <name>` to approve, then file a bug |
 | `/readyz` returns 503 | `tmux` not on `PATH` | `brew install tmux` |
 | Attach button is disabled | `TTYD_URL` not set | Start `ttyd` and set `TTYD_URL` in `.env` |
+| Clone fails with `could not read Username` | Private HTTPS repo and no credential helper for the ccfleet user | Configure a git credential helper for that account, or use an SSH URL |
+| Clone fails with `Host key verification failed` | The SSH host is not in `known_hosts` | Run `ssh -T git@<host>` once as the ccfleet user and accept the key |
+| Clone or New repo returns "already exists" | A folder with that name is in `GIT_ROOT` | Remove it yourself, or clone by hand into a different name |
 
 ## Contributing
 

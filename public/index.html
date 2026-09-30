@@ -28,7 +28,13 @@
       </section>
 
       <section aria-labelledby="available-heading">
-        <h2 id="available-heading">Available projects</h2>
+        <div class="section-head">
+          <h2 id="available-heading">Available projects</h2>
+          <div class="section-actions">
+            <button id="btn-new-repo" type="button">New repo</button>
+            <button id="btn-clone-repo" type="button">Clone repo</button>
+          </div>
+        </div>
         <ul id="available-projects" class="rows"></ul>
         <p id="available-empty" class="empty" hidden></p>
       </section>
@@ -64,6 +70,81 @@
         <button id="env-reload" type="button" class="primary" hidden>Save &amp; reload</button>
         <button id="env-save" type="button">Save</button>
       </menu>
+    </dialog>
+
+    <dialog id="settings-dialog" class="form-dialog" aria-labelledby="settings-dialog-title">
+      <form id="settings-form" method="dialog">
+        <h3 id="settings-dialog-title" class="env-dialog-title"></h3>
+        <p class="env-note">Overrides the global settings for this project only. Applies the next time the session starts.</p>
+        <label class="field">
+          <span>Model</span>
+          <input id="settings-model" type="text" maxlength="64" pattern="[a-zA-Z0-9._\-]+" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <small>Leave blank to use the default.</small>
+        </label>
+        <label class="field">
+          <span>Effort</span>
+          <select id="settings-effort">
+            <option value="" id="settings-effort-default"></option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="highest">highest</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Permission prompts</span>
+          <select id="settings-skip">
+            <option value="" id="settings-skip-default"></option>
+            <option value="false">On: claude asks before acting</option>
+            <option value="true">Off: --dangerously-skip-permissions</option>
+          </select>
+        </label>
+        <p id="settings-skip-warning" class="dialog-warning" hidden>With prompts off, claude can read, change and delete any file your account can reach in this project's session without asking.</p>
+        <p id="settings-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="settings-cancel" type="button">Cancel</button>
+          <button id="settings-reload" type="button" hidden>Save &amp; reload</button>
+          <button id="settings-save" type="submit" class="primary">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="new-repo-dialog" class="form-dialog" aria-labelledby="new-repo-title">
+      <form id="new-repo-form" method="dialog">
+        <h3 id="new-repo-title" class="env-dialog-title">New repo</h3>
+        <p class="env-note">Creates an empty folder in GIT_ROOT and runs <code>git init</code>. No remote is added.</p>
+        <label class="field">
+          <span>Folder name</span>
+          <input id="new-repo-name" type="text" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <small>Letters, digits, dot, dash and underscore. Must start with a letter or digit.</small>
+        </label>
+        <p id="new-repo-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="new-repo-cancel" type="button">Cancel</button>
+          <button id="new-repo-create" type="submit" class="primary">Create</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="clone-dialog" class="form-dialog" aria-labelledby="clone-title">
+      <form id="clone-form" method="dialog">
+        <h3 id="clone-title" class="env-dialog-title">Clone repo</h3>
+        <p class="env-note">Runs <code>git clone</code> into GIT_ROOT. ccfleet never overwrites a folder that already exists.</p>
+        <label class="field">
+          <span>Repository URL</span>
+          <input id="clone-url" type="text" inputmode="url" required maxlength="2048" placeholder="https://github.com/owner/repo.git" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <small>https://, ssh:// or git@host:owner/repo. Private repos need a git credential helper (HTTPS) or a key and a known host entry (SSH) already set up on this machine.</small>
+        </label>
+        <label class="field">
+          <span>Folder name (optional)</span>
+          <input id="clone-name" type="text" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
+        </label>
+        <p id="clone-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="clone-cancel" type="button">Cancel</button>
+          <button id="clone-start" type="submit" class="primary">Clone</button>
+        </menu>
+      </form>
     </dialog>
 
     <dialog id="confirm-dialog">

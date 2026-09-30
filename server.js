@@ -22,6 +22,9 @@ const { listProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
+const projectSettings = require('./lib/projectSettings');
+const repos = require('./lib/repos');
+const { globalClaudeSettings } = require('./lib/claude');
 const { isValidSessionName, isValidProjectName, toSessionName } = require('./lib/sanitize');
 
 const PORT = Number(process.env.PORT || 3001);
@@ -179,6 +182,26 @@ const setAutostartSchema = z.object({
   enabled: z.boolean(),
 }).strict();
 
+const createProjectSchema = z.object({
+  name: z.string().min(1).max(64),
+}).strict();
+
+const cloneProjectSchema = z.object({
+  url: z.string().min(1).max(repos.MAX_URL_LENGTH + 64),
+  name: z.string().max(64).optional(),
+}).strict();
+
+const STATE_FILE_ERRORS = new Set([
+  'AUTOSTART_FILE_INVALID', 'AUTOSTART_FILE_UNREADABLE',
+  'SETTINGS_FILE_INVALID', 'SETTINGS_FILE_UNREADABLE',
+  'INVALID_STATE_DIR',
+]);
+
+function stateFileError(res, err) {
+  logger.error({ event: 'state_file_error', code: err.code, err: err.message }, 'ccfleet state file unavailable');
+  return res.status(500).json({ error: 'a ccfleet state file is unreadable or invalid — see the ccfleet log', code: err.code });
+}
+
 // ---- API routes ----
 
 const SAFE_URL_RE = /^https?:\/\//i;
@@ -198,7 +221,7 @@ app.get('/api/config', (_req, res) => {
 
 app.get('/api/projects', async (_req, res, next) => {
   try {
-    const projects = await listProjects(getGitRoot());
+    const projects = (await listProjects(getGitRoot())).filter((p) => !repos.isCloning(p.name));
     res.json({ projects });
   } catch (err) {
     next(err);
@@ -239,6 +262,9 @@ app.post('/api/sessions', async (req, res, next) => {
     if (!(await projectExists(getGitRoot(), projectName))) {
       return res.status(404).json({ error: 'project not found' });
     }
+    if (repos.isCloning(projectName)) {
+      return res.status(409).json({ error: 'project is still cloning' });
+    }
 
     try {
       const result = await tmux.createSession(getGitRoot(), projectName);
@@ -249,12 +275,14 @@ app.post('/api/sessions', async (req, res, next) => {
         remote_control_name: result.remoteControlName,
         continued: result.continueExisting,
         trust_granted: result.trustGranted,
+        overrides: result.overrides,
       }, 'session created');
       return res.status(201).json(session);
     } catch (err) {
       if (err.code === 'SESSION_EXISTS') {
         return res.status(409).json({ error: 'session already exists' });
       }
+      if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
       throw err;
     }
   } catch (err) {
@@ -417,25 +445,19 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
     res.json({ ok: true });
   } catch (err) {
     if (err.code === 'SESSION_NOT_FOUND') return res.status(404).json({ error: 'no active session for this project' });
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
   }
 });
 
 // ---- autostart ----
 
-const AUTOSTART_FILE_ERRORS = new Set(['AUTOSTART_FILE_INVALID', 'AUTOSTART_FILE_UNREADABLE', 'INVALID_STATE_DIR']);
-
-function autostartFileError(res, err) {
-  logger.error({ event: 'autostart_config_error', code: err.code, err: err.message }, 'autostart list unavailable');
-  return res.status(500).json({ error: 'autostart list is unreadable or invalid — see the ccfleet log', code: err.code });
-}
-
 app.get('/api/autostart', async (_req, res, next) => {
   try {
     const projects = await autostart.listAutostart();
     res.json({ projects, last_run: autostart.getLastRun() });
   } catch (err) {
-    if (AUTOSTART_FILE_ERRORS.has(err.code)) return autostartFileError(res, err);
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
   }
 });
@@ -460,10 +482,120 @@ app.put('/api/projects/:project_name/autostart', requireJson, async (req, res, n
     logger.info({ event: 'autostart_updated', project: projectName, enabled, ip: req.ip }, 'autostart setting changed');
     res.json({ project_name: projectName, enabled, projects });
   } catch (err) {
-    if (AUTOSTART_FILE_ERRORS.has(err.code)) return autostartFileError(res, err);
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     if (err.code === 'AUTOSTART_LIMIT') return res.status(422).json({ error: err.message });
     next(err);
   }
+});
+
+// ---- per-project claude settings ----
+
+app.get('/api/settings', async (_req, res, next) => {
+  try {
+    res.json({ defaults: globalClaudeSettings(), projects: await projectSettings.listSettings() });
+  } catch (err) {
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  }
+});
+
+app.put('/api/projects/:project_name/settings', requireJson, async (req, res, next) => {
+  try {
+    const { project_name: projectName } = req.params;
+    if (!isValidProjectName(projectName)) {
+      return res.status(400).json({ error: 'invalid project name' });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const clearing = body.model === null && body.effort === null && body.skip_permissions === null;
+    // Clearing the overrides of a deleted project must still work.
+    if (!clearing && !(await projectExists(getGitRoot(), projectName))) {
+      return res.status(404).json({ error: 'project not found' });
+    }
+    const overrides = await projectSettings.setSettings(projectName, body);
+    const logFields = { event: 'settings_updated', project: projectName, overrides, ip: req.ip };
+    if (overrides.skip_permissions === true) {
+      logger.warn(logFields, 'project settings changed — permission prompts disabled for this project');
+    } else {
+      logger.info(logFields, 'project settings changed');
+    }
+    res.json({ project_name: projectName, overrides });
+  } catch (err) {
+    if (err.code === 'INVALID_SETTINGS' || err.code === 'INVALID_PROJECT') {
+      return res.status(400).json({ error: err.message });
+    }
+    if (err.code === 'SETTINGS_LIMIT') return res.status(422).json({ error: err.message });
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  }
+});
+
+// ---- create and clone repos ----
+
+// A new folder reuses a name that may have old autostart or settings entries
+// from a deleted repo. Those belong to the old repo, so drop them first.
+async function clearStaleState(projectName) {
+  await autostart.setAutostart(projectName, false);
+  await projectSettings.clearSettings(projectName);
+}
+
+function repoError(res, err) {
+  if (err.code === 'INVALID_PROJECT' || err.code === 'INVALID_CLONE_URL') {
+    return res.status(400).json({ error: err.message, code: err.code });
+  }
+  if (err.code === 'PROJECT_EXISTS') return res.status(409).json({ error: err.message, code: err.code });
+  if (err.code === 'CLONE_LIMIT') return res.status(429).json({ error: err.message, code: err.code });
+  if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+  return null;
+}
+
+app.post('/api/projects', requireJson, async (req, res, next) => {
+  try {
+    const parsed = createProjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid request body' });
+    }
+    const { name } = parsed.data;
+    const target = await repos.reserveProjectDir(getGitRoot(), name);
+    try {
+      await clearStaleState(name);
+      await repos.gitInit(target);
+    } catch (err) {
+      await repos.releaseProjectDir(target);
+      throw err;
+    }
+    logger.info({ event: 'repo_created', project_name: name, ip: req.ip }, 'empty repo created');
+    res.status(201).json({ project_name: name });
+  } catch (err) {
+    if (repoError(res, err)) return;
+    next(err);
+  }
+});
+
+app.post('/api/projects/clone', requireJson, async (req, res, next) => {
+  try {
+    const parsed = cloneProjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid request body' });
+    }
+    const job = await repos.startClone({
+      gitRoot: getGitRoot(),
+      url: parsed.data.url,
+      name: parsed.data.name || undefined,
+      logger,
+      prepare: clearStaleState,
+    });
+    res.status(202).json(job);
+  } catch (err) {
+    if (err.code === 'INVALID_CLONE_URL') {
+      logger.warn({ event: 'clone_url_rejected', reason: err.message, ip: req.ip }, 'clone URL rejected');
+    }
+    if (repoError(res, err)) return;
+    next(err);
+  }
+});
+
+app.get('/api/clones', (_req, res) => {
+  res.json({ clones: repos.listClones() });
 });
 
 // ---- system resources ----
