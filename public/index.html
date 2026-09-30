@@ -21,6 +21,8 @@
     </header>
 
     <main>
+      <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
+
       <section aria-labelledby="active-heading">
         <h2 id="active-heading">Active sessions</h2>
         <div id="active-sessions" class="cards" aria-live="polite"></div>
@@ -35,7 +37,7 @@
             <button id="btn-clone-repo" type="button">Clone repo</button>
           </div>
         </div>
-        <ul id="available-projects" class="rows"></ul>
+        <div id="available-projects"></div>
         <p id="available-empty" class="empty" hidden></p>
       </section>
 
@@ -109,10 +111,59 @@
       </form>
     </dialog>
 
+    <dialog id="root-dialog" class="form-dialog" aria-labelledby="root-dialog-title">
+      <form id="root-form" method="dialog">
+        <h3 id="root-dialog-title" class="env-dialog-title"></h3>
+        <p class="env-note">Defaults for every project in this root. A project's own Settings still win.</p>
+        <label class="field">
+          <span>Display name</span>
+          <input id="root-name" type="text" maxlength="40" autocomplete="off" />
+          <small id="root-key-note"></small>
+        </label>
+        <div class="field">
+          <span>Folder</span>
+          <div id="root-path" class="readonly-value"></div>
+          <small>Set in ccfleet's <code>.env</code> (<code>GIT_ROOT</code> or <code>CCFLEET_ROOTS</code>).</small>
+        </div>
+        <label class="field">
+          <span>Model</span>
+          <input id="root-model" type="text" maxlength="64" pattern="[a-zA-Z0-9._\-]+" spellcheck="false" autocomplete="off" autocapitalize="off" />
+        </label>
+        <label class="field">
+          <span>Effort</span>
+          <select id="root-effort">
+            <option value="" id="root-effort-default"></option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="highest">highest</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Permission prompts</span>
+          <select id="root-skip">
+            <option value="" id="root-skip-default"></option>
+            <option value="false">On: claude asks before acting</option>
+            <option value="true">Off: --dangerously-skip-permissions</option>
+          </select>
+        </label>
+        <p id="root-skip-warning" class="dialog-warning" hidden>With prompts off, claude can read, change and delete any file your account can reach, in every project in this root that doesn't turn prompts back on, without asking.</p>
+        <p id="root-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="root-cancel" type="button">Cancel</button>
+          <button id="root-save" type="submit" class="primary">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
     <dialog id="new-repo-dialog" class="form-dialog" aria-labelledby="new-repo-title">
       <form id="new-repo-form" method="dialog">
         <h3 id="new-repo-title" class="env-dialog-title">New repo</h3>
-        <p class="env-note">Creates an empty folder in GIT_ROOT and runs <code>git init</code>. No remote is added.</p>
+        <p class="env-note">Creates an empty folder and runs <code>git init</code>. No remote is added.</p>
+        <label class="field" id="new-repo-root-field" hidden>
+          <span>Root</span>
+          <select id="new-repo-root"></select>
+        </label>
         <label class="field">
           <span>Folder name</span>
           <input id="new-repo-name" type="text" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
@@ -129,7 +180,11 @@
     <dialog id="clone-dialog" class="form-dialog" aria-labelledby="clone-title">
       <form id="clone-form" method="dialog">
         <h3 id="clone-title" class="env-dialog-title">Clone repo</h3>
-        <p class="env-note">Runs <code>git clone</code> into GIT_ROOT. ccfleet never overwrites a folder that already exists.</p>
+        <p class="env-note">Runs <code>git clone</code>. ccfleet never overwrites a folder that already exists.</p>
+        <label class="field" id="clone-root-field" hidden>
+          <span>Root</span>
+          <select id="clone-root"></select>
+        </label>
         <label class="field">
           <span>Repository URL</span>
           <input id="clone-url" type="text" inputmode="url" required maxlength="2048" placeholder="https://github.com/owner/repo.git" spellcheck="false" autocomplete="off" autocapitalize="off" />

@@ -94,7 +94,7 @@ test('concurrent setAutostart calls do not drop each other', async (t) => {
 
 test('setAutostart rejects invalid project names', async (t) => {
   const { mod } = await freshAutostart(t);
-  for (const bad of ['', '..', '.', 'a/b', '../etc', 'a;b', 'a b', 'x'.repeat(65), null, 42]) {
+  for (const bad of ['', '..', '.', 'a/b/c', 'default/x', 'Work/x', '/x', 'w/', '../etc', 'a;b', 'a b', 'x'.repeat(65), null, 42]) {
     await assert.rejects(mod.setAutostart(bad, true), { code: 'INVALID_PROJECT' }, `accepted ${JSON.stringify(bad)}`);
   }
 });
@@ -236,6 +236,20 @@ test('runAutostart gives up after the retry schedule and records the error code'
   // One failure does not stop the rest of the list.
   assert.equal(run.results.next.status, 'started');
   assert.ok(d.logger.events.some((e) => e.event === 'autostart_failed' && e.level === 'error'));
+});
+
+test('runAutostart does not retry errors that waiting cannot fix', async (t) => {
+  const { mod } = await freshAutostart(t);
+  await mod.setAutostart('work/api', true);
+  const waits = [];
+  const run = await mod.runAutostart(deps({
+    sleep: async (ms) => { waits.push(ms); },
+    createSession: async () => { throw codedError('SESSION_NAME_CONFLICT'); },
+  }));
+  assert.equal(run.results['work/api'].status, 'failed');
+  assert.equal(run.results['work/api'].attempts, 1);
+  assert.equal(run.results['work/api'].error_code, 'SESSION_NAME_CONFLICT');
+  assert.deepEqual(waits, []);
 });
 
 test('runAutostart resolves and records the error when the list is invalid', async (t) => {

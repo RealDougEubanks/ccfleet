@@ -15,6 +15,11 @@ process.env.REMOTE_CONTROL_PREFIX = 'TestHost';
 // Keep autostart writes away from the developer's real state directory.
 const tmpStateDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ccfleet-srv-state-'));
 process.env.CCFLEET_STATE_DIR = tmpStateDir;
+// Present but empty, so the developer's .env cannot add roots. Tests that
+// need a second root set it themselves.
+process.env.CCFLEET_ROOTS = '';
+// The suite makes more requests in a minute than the default limit allows.
+process.env.RATE_LIMIT_PER_MINUTE = '100000';
 delete process.env.BASIC_AUTH_USER;
 delete process.env.BASIC_AUTH_PASS;
 
@@ -559,7 +564,7 @@ const repos = require('../lib/repos');
 test('POST /api/projects creates an empty git repo that shows up as a project', async () => {
   const res = await post('/api/projects', { name: 'brand-new' });
   assert.equal(res.status, 201);
-  assert.deepEqual(await res.json(), { project_name: 'brand-new' });
+  assert.deepEqual(await res.json(), { project_name: 'brand-new', root: 'default', key: 'brand-new' });
   try {
     assert.ok((await fs.stat(path.join(tmpGitRoot, 'brand-new', '.git', 'HEAD'))).isFile());
     const { projects } = await (await get('/api/projects')).json();
@@ -703,6 +708,194 @@ test('POST /api/sessions refuses a project that is still cloning', async () => {
     await repos.waitForClone('mid-clone');
     await fs.rm(projectDir, { recursive: true, force: true });
   }
+});
+
+// ---- multiple roots ---------------------------------------------------------
+
+// Adds a second root, "side", for the duration of one test.
+async function withSideRoot(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-srv-side-'));
+  process.env.CCFLEET_ROOTS = `side=${dir}`;
+  t.after(async () => {
+    process.env.CCFLEET_ROOTS = '';
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+
+const EMPTY_ROOT_SETTINGS = { display_name: null, model: null, effort: null, skip_permissions: null };
+
+test('GET /api/roots lists the default root alone when only GIT_ROOT is set', async () => {
+  const body = await (await get('/api/roots')).json();
+  assert.deepEqual(body.roots.map((r) => [r.key, r.display_name, r.is_default, r.color]), [['default', 'Default', true, 0]]);
+  assert.equal(typeof body.defaults.model, 'string');
+});
+
+test('GET /api/roots lists every configured root in order', async (t) => {
+  await withSideRoot(t);
+  const { roots } = await (await get('/api/roots')).json();
+  assert.deepEqual(roots.map((r) => [r.key, r.display_name, r.is_default, r.color]), [['default', 'Default', true, 0], ['side', 'side', false, 1]]);
+});
+
+test('PUT /api/roots/:key/settings renames a root and sets its defaults', async (t) => {
+  await withSideRoot(t);
+  try {
+    const res = await put('/api/roots/side/settings', { ...EMPTY_ROOT_SETTINGS, display_name: 'Side projects', skip_permissions: true });
+    assert.equal(res.status, 200);
+    const { roots } = await (await get('/api/roots')).json();
+    const side = roots.find((r) => r.key === 'side');
+    assert.equal(side.display_name, 'Side projects');
+    assert.deepEqual(side.overrides, { skip_permissions: true });
+  } finally {
+    await put('/api/roots/side/settings', EMPTY_ROOT_SETTINGS);
+  }
+});
+
+test('PUT /api/roots/:key/settings validates the root and body', async (t) => {
+  await withSideRoot(t);
+  assert.equal((await put('/api/roots/nope/settings', { ...EMPTY_ROOT_SETTINGS, effort: 'low' })).status, 404);
+  assert.equal((await put('/api/roots/nope/settings', EMPTY_ROOT_SETTINGS)).status, 200);
+  assert.equal((await put('/api/roots/Bad%20Key/settings', EMPTY_ROOT_SETTINGS)).status, 400);
+  for (const body of [{}, { ...EMPTY_ROOT_SETTINGS, display_name: '' }, { ...EMPTY_ROOT_SETTINGS, path: '/etc' }]) {
+    assert.equal((await put('/api/roots/side/settings', body)).status, 400, JSON.stringify(body));
+  }
+  const res = await fetch(`${base}/api/roots/side/settings`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: '{}' });
+  assert.equal(res.status, 415);
+});
+
+test('GET /api/projects returns projects from every root with scoped keys', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'dup', '.git'), { recursive: true });
+  await fs.mkdir(path.join(tmpGitRoot, 'dup', '.git'), { recursive: true });
+  try {
+    const body = await (await get('/api/projects')).json();
+    const dups = body.projects.filter((p) => p.name === 'dup').map((p) => [p.root, p.key, p.session_name]);
+    assert.deepEqual(dups, [['default', 'dup', 'dup'], ['side', 'side/dup', 'side-dup']]);
+    assert.deepEqual(body.root_errors, []);
+  } finally {
+    await fs.rm(path.join(tmpGitRoot, 'dup'), { recursive: true, force: true });
+  }
+});
+
+test('GET /api/projects keeps working when one root is unreadable', async (t) => {
+  process.env.CCFLEET_ROOTS = 'usb=/nonexistent/ccfleet-usb';
+  t.after(() => { process.env.CCFLEET_ROOTS = ''; });
+  const res = await get('/api/projects');
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).root_errors, ['usb']);
+  const health = await (await get('/health')).json();
+  assert.equal(health.checks.git_root.roots.usb, 'fail');
+  assert.ok(!JSON.stringify(health).includes('/nonexistent'));
+});
+
+test('POST /api/projects creates the repo in the requested root', async (t) => {
+  const side = await withSideRoot(t);
+  const res = await post('/api/projects', { name: 'side-new', root: 'side' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(await res.json(), { project_name: 'side-new', root: 'side', key: 'side/side-new' });
+  assert.ok((await fs.stat(path.join(side, 'side-new', '.git', 'HEAD'))).isFile());
+  await assert.rejects(fs.stat(path.join(tmpGitRoot, 'side-new')));
+});
+
+test('POST /api/projects rejects unknown and malformed roots', async (t) => {
+  await withSideRoot(t);
+  assert.equal((await post('/api/projects', { name: 'x1', root: 'nope' })).status, 404);
+  for (const root of ['../etc', 'Side', '', 'x'.repeat(25)]) {
+    assert.equal((await post('/api/projects', { name: 'x1', root })).status, 400, root);
+  }
+  await assert.rejects(fs.stat(path.join(tmpGitRoot, 'x1')));
+});
+
+test('POST /api/projects/clone refuses an existing folder in the chosen root', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'taken'));
+  const res = await post('/api/projects/clone', { url: 'https://github.com/o/taken.git', root: 'side' });
+  assert.equal(res.status, 409);
+  assert.equal((await post('/api/projects/clone', { url: 'https://github.com/o/taken.git', root: 'nope' })).status, 404);
+});
+
+test('project routes take ?root= and default to GIT_ROOT', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'envproj', '.git'), { recursive: true });
+  await fs.writeFile(path.join(side, 'envproj', '.env'), 'FROM=side\n');
+  let res = await get('/api/projects/envproj/env?root=side');
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).content, 'FROM=side\n');
+  assert.equal((await get('/api/projects/envproj/env')).status, 404);
+  assert.equal((await get('/api/projects/envproj/env?root=nope')).status, 404);
+  assert.equal((await get('/api/projects/envproj/env?root=a&root=b')).status, 400);
+  assert.equal((await get('/api/projects/envproj/env?root=..%2F')).status, 400);
+
+  res = await put('/api/projects/envproj/env?root=side', { content: 'FROM=put\n' });
+  assert.equal(res.status, 200);
+  assert.equal(await fs.readFile(path.join(side, 'envproj', '.env'), 'utf8'), 'FROM=put\n');
+});
+
+test('autostart and settings are stored under root-scoped keys', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'scoped', '.git'), { recursive: true });
+  try {
+    let res = await put('/api/projects/scoped/autostart?root=side', { enabled: true });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).key, 'side/scoped');
+    assert.ok((await (await get('/api/autostart')).json()).projects.includes('side/scoped'));
+
+    res = await put('/api/projects/scoped/settings?root=side', { ...INHERIT, effort: 'high' });
+    assert.equal(res.status, 200);
+    assert.deepEqual((await (await get('/api/settings')).json()).projects['side/scoped'], { effort: 'high' });
+
+    assert.equal((await put('/api/projects/scoped/autostart', { enabled: true })).status, 404, 'default root has no "scoped"');
+  } finally {
+    await put('/api/projects/scoped/autostart?root=side', { enabled: false });
+    await put('/api/projects/scoped/settings?root=side', INHERIT);
+  }
+});
+
+test('autostart and settings for a removed root can still be cleared', async () => {
+  const res1 = await put('/api/projects/old/autostart?root=gone', { enabled: false });
+  assert.equal(res1.status, 200);
+  const res2 = await put('/api/projects/old/settings?root=gone', INHERIT);
+  assert.equal(res2.status, 200);
+  assert.equal((await put('/api/projects/old/autostart?root=gone', { enabled: true })).status, 404);
+});
+
+test('POST /api/sessions refuses projects whose session names clash', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'api', '.git'), { recursive: true });
+  await fs.mkdir(path.join(tmpGitRoot, 'side-api', '.git'), { recursive: true });
+  try {
+    for (const body of [{ project_name: 'api', root: 'side' }, { project_name: 'side-api' }]) {
+      const res = await post('/api/sessions', body);
+      assert.equal(res.status, 409, JSON.stringify(body));
+      assert.equal((await res.json()).code, 'SESSION_NAME_CONFLICT');
+    }
+    const { projects } = await (await get('/api/projects')).json();
+    assert.ok(projects.filter((p) => p.session_name === 'side-api').every((p) => p.session_conflict));
+  } finally {
+    await fs.rm(path.join(tmpGitRoot, 'side-api'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/sessions rejects unknown roots', async () => {
+  assert.equal((await post('/api/sessions', { project_name: 'x', root: 'nope' })).status, 404);
+  assert.equal((await post('/api/sessions', { project_name: 'x', root: '../x' })).status, 400);
+});
+
+test('POST /api/system/reload rejects a bad root config and keeps the current roots', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-reload-'));
+  await fs.writeFile(path.join(dir, '.env'), 'CCFLEET_ROOTS=Bad Key=/srv/x\n');
+  const cwd = process.cwd();
+  process.chdir(dir);
+  t.after(async () => {
+    process.chdir(cwd);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const res = await post('/api/system/reload', {});
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).code, 'ROOTS_CONFIG_INVALID');
+  assert.equal(process.env.CCFLEET_ROOTS, '');
+  const { roots } = await (await get('/api/roots')).json();
+  assert.deepEqual(roots.map((r) => r.key), ['default']);
 });
 
 // ---- system resources -------------------------------------------------------

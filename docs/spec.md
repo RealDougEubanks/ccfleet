@@ -101,21 +101,61 @@ Project name convention: tmux session name = project directory name with `[^a-zA
 
 ## API Specification
 
+### Roots and project identity
+
+Projects live in one or more **roots**, configured in `.env`: `GIT_ROOT` is the root with key `default`, and `CCFLEET_ROOTS=key=path,...` adds more. A project is identified by its root key and folder name.
+
+- **Project key.** State files and responses use a single string: the bare name for the default root (`api`), `<root>/<name>` for any other (`client-1/api`). Project names cannot contain `/`, so the two forms never collide and state files written before roots existed stay valid.
+- **Session name.** Default root: the project name with characters outside `[a-zA-Z0-9_-]` replaced by `_`, as before. Other roots: `<root>-` plus that. Session names may be up to 96 characters.
+- **Remote Control name.** Default root: `<prefix>-<origin repo>`, as before. Other roots: `<prefix>-<root>-<origin repo>`.
+- **Choosing the root in a request.** Routes under `/api/projects/:project_name/...` take `?root=<key>`; `POST /api/sessions`, `POST /api/projects` and `POST /api/projects/clone` take a `root` body field. Both default to `default`, so clients written before roots existed work unchanged. An invalid root key is 400 (`code: INVALID_ROOT`); a well-formed key that is not configured is 404 (`code: UNKNOWN_ROOT`), and so is omitting the root when there is no `GIT_ROOT`.
+- **Clashes.** If two projects map to one tmux session name (`work-api` in the default root and `api` in root `work`, or `a.b` and `a_b`), both are listed with `session_conflict: true` and `POST /api/sessions` refuses both with 409 `SESSION_NAME_CONFLICT`. Autostart records them as failed without retrying.
+
+### `GET /api/roots`
+
+**Response:**
+```json
+{
+  "roots": [
+    { "key": "default", "display_name": "Home", "path": "~/git", "is_default": true, "color": 0, "overrides": {} },
+    { "key": "client-1", "display_name": "Client 1", "path": "~/clients/one", "is_default": false, "color": 1, "overrides": { "effort": "high" } }
+  ],
+  "defaults": { "model": "claude-sonnet-4-6", "effort": "medium", "skip_permissions": false }
+}
+```
+
+Roots are in config order. `display_name` falls back to `Default` for the default root and to the key for others. `path` abbreviates the home directory to `~`. `color` is an index into a six-color palette by position, never derived from the name.
+
+### `PUT /api/roots/:root_key/settings`
+
+Sets a root's display name and defaults. Requires `Content-Type: application/json`. All four keys are required; `null` means "use the built-in name" or "inherit from `.env`".
+
+**Request:**
+```json
+{ "display_name": "Client 1", "model": null, "effort": "high", "skip_permissions": null }
+```
+
+- `display_name`: 1–40 characters after trimming, no control characters. `model`, `effort`, `skip_permissions`: same rules as project settings.
+- 400 for an invalid key or body, 404 for a root that is not configured (unless every value is `null`, so settings of a removed root can be cleared), 415 without JSON, 500 with `code: ROOTS_FILE_INVALID` when the state file is corrupt.
+- 200: `{ "root": "client-1", "settings": { ...non-null values... } }`. Logged as `root_settings_updated`; at `warn` when prompts are turned off.
+- Stored in `roots.json` in the state directory: `{ "version": 1, "roots": { "<key>": { "display_name"?, "model"?, "effort"?, "skip_permissions"? } } }`. Paths are never stored here.
+
 ### `GET /api/projects`
 
-Returns the list of git projects under `~/git/`.
+Returns the git projects in every root.
 
 **Response:**
 ```json
 {
   "projects": [
-    { "name": "bookmarkminder", "session_name": "bookmarkminder", "has_git": true },
-    { "name": "nannylaura.com", "session_name": "nannylaura_com", "has_git": true }
-  ]
+    { "name": "bookmarkminder", "root": "default", "key": "bookmarkminder", "session_name": "bookmarkminder", "has_git": true, "session_conflict": false },
+    { "name": "api", "root": "client-1", "key": "client-1/api", "session_name": "client-1-api", "has_git": true, "session_conflict": false }
+  ],
+  "root_errors": []
 }
 ```
 
-A "project" is any direct child directory of `~/git/` that contains a `.git/` entry (file or directory, to support worktrees).
+A "project" is any direct child directory of a root that contains a `.git/` entry (file or directory, to support worktrees). A root that cannot be read is listed in `root_errors` by key and its projects are omitted; the request fails with 500 only when no root can be read. Projects still being cloned are left out.
 
 ### `GET /api/sessions`
 
@@ -128,6 +168,9 @@ Returns active tmux sessions, joined against the project list.
     {
       "session_name": "bookmarkminder",
       "project_name": "bookmarkminder",
+      "root": "default",
+      "key": "bookmarkminder",
+      "session_conflict": false,
       "started_at": "2026-05-28T09:14:22Z",
       "current_command": "claude",
       "status": "active"
@@ -295,6 +338,8 @@ Starts a `git clone` in the background. Requires `Content-Type: application/json
 - 429 with `code: CLONE_LIMIT` when three clones are already running.
 - 202 on success with the job: `{ "project_name", "url", "status": "cloning", "started_at", "finished_at": null, "error": null }`
 
+The job also carries `root` and `key`, and `GET /api/clones` jobs do too.
+
 **Clone run:** the target folder is created first, then `git clone --quiet -- <url> <folder>` runs into it with `GIT_TERMINAL_PROMPT=0`, `GIT_ALLOW_PROTOCOL=https:ssh`, and `GIT_SSH_COMMAND=ssh -o BatchMode=yes` (unless the operator set their own `GIT_SSH_COMMAND`). The time limit is 30 minutes. On failure the folder is removed, then the job is marked `failed` with the last `fatal:` line from git (control characters stripped, at most 300 characters). While a clone runs, the project is left out of `GET /api/projects` and `POST /api/sessions` returns 409 for it. Clones are not resumed after a ccfleet restart; see the runbook.
 
 ### `GET /api/clones`
@@ -323,6 +368,7 @@ Deep health check. Synthetically probes each dependency:
 - `tmux` — runs `tmux -V` with a 1s timeout
 - `git_root` — stats `GIT_ROOT` and checks it is a readable directory
 - `claude` — checks the `claude` binary is on `PATH` (`which claude`) with a 1s timeout
+- `git_root` — every root is probed. `ok` when all are readable, `degraded` when some are, `fail` when none are. `checks.git_root.roots` maps each root key to `ok` or `fail`; paths are not reported.
 
 **Response:**
 ```json
@@ -337,7 +383,7 @@ Deep health check. Synthetically probes each dependency:
 }
 ```
 
-Overall `status` is `ok` only if every dependency is `ok`; otherwise `degraded` (HTTP 200) if non-critical fails, `fail` (HTTP 503) if `tmux` or `git_root` fails. No secrets, paths, or hostnames leak beyond what is already in the spec. No auth required for v1 (private VPN); revisit if the surface ever widens.
+Overall `status` is `ok` only if every dependency is `ok`; otherwise `degraded` (HTTP 200) if `claude` fails or only some roots are readable, `fail` (HTTP 503) if `tmux` fails or no root is readable. No secrets, paths, or hostnames leak beyond what is already in the spec. No auth required for v1 (private VPN); revisit if the surface ever widens.
 
 ### `GET /api/status/:session_name`
 
@@ -379,6 +425,9 @@ Single-page app. Three sections, top to bottom:
 - A **Settings** button on every row and card opens a dialog with Model (text, blank = default), Effort, and Permission prompts (Default / On / Off). Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
 - The button reads **Settings •** when the project has overrides. A red **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
 - **New repo** and **Clone repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
+- With two or more roots: a switcher above Active sessions (All plus one pill per root with its project count, remembered per browser in `localStorage`) filters both sections. Available projects are grouped under a heading per root showing its chip, display name, folder, a one-line summary of its defaults, and a **Root settings** button. Session cards get the root chip and show their tmux session name. New repo and Clone repo show a root picker that starts on the filtered root. With one root none of this appears.
+- **Root settings** edits the display name and root defaults; the folder is shown read-only. Project Settings Default labels name their source, e.g. "Default (high, from Client 1)".
+- Projects with `session_conflict` show a **name clash** badge and a disabled Start session button.
 - Running clones appear at the top of the list with a **cloning…** badge and their URL. Failed clones show **clone failed** and git's error until the job expires. A toast reports when a clone started from this page finishes or fails.
 
 ### Mobile Layout
@@ -426,6 +475,8 @@ ccfleet/
 │   ├── autostart.js     ← Start at boot list and startup run
 │   ├── projectSettings.js ← per-project claude overrides
 │   ├── repos.js         ← create empty repos, background git clone
+│   ├── roots.js         ← GIT_ROOT / CCFLEET_ROOTS parsing, project identity
+│   ├── rootSettings.js  ← root display names and defaults
 │   ├── stateDir.js      ← state directory and atomic JSON writes
 │   └── auth.js          ← basic auth middleware
 ├── public/

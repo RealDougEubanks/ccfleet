@@ -174,3 +174,27 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** If clones need to survive restarts, persist the job list in the state directory and remove partial folders on startup, and update the runbook entry.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Projects are grouped by **roots**: `GIT_ROOT` is the `default` root and `CCFLEET_ROOTS=key=path,...` adds more. The default root keeps unprefixed session names and bare-name state keys; other roots use `<key>-<name>` sessions and `<key>/<name>` keys. Paths come only from `.env`; display names and root defaults live in `roots.json`.
+- **Why:** People split projects in different ways (clients, home and office, side projects), so root names are arbitrary labels and nothing in the code treats any name specially. Keeping `GIT_ROOT` as the default root means an existing install needs no migration: running tmux sessions keep their names and `autostart.json` and `project-settings.json` still apply. `/` cannot appear in a project name, which makes `<key>/<name>` unambiguous next to bare names. Paths decide where ccfleet may create and clone repos, so only the operator's config file sets them, never the dashboard. Nested roots are refused at startup because a folder inside two roots would appear twice under two identities with separate settings. Folder browsing and drill-down were rejected: unbounded discovery is slow and widens the path-traversal surface, and a folder is not necessarily a category.
+- **How to apply:** Resolve every project through `roots.resolveProject`, which validates the root, the name, and that the folder sits directly inside the root. Do not add a dashboard control that edits root paths. Changing a root key in `.env` orphans its state entries; that is documented rather than migrated automatically, because guessing which old entries belong to which new key could move a `skip_permissions` override onto the wrong repo.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30
+
+---
+
+- **Assumption:** Two projects that map to the same tmux session name are both blocked from starting, rather than one winning.
+- **Why:** Session names are how ccfleet finds a project's session. If `work-api` in the default root and `api` in root `work` could both start, one would attach to or be reported as the other's session, and Kill would act on the wrong one. Refusing both, with a **name clash** badge, makes the user rename a folder, which is cheap and unambiguous. The same check also covers the older `a.b` / `a_b` collision within one root.
+- **How to apply:** Any new way of starting a session must go through `startProjectSession` in `server.js`, which checks for clashes.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30
+
+---
+
+- **Assumption:** The API rate limit defaults to 600 requests per client IP per minute, configurable with `RATE_LIMIT_PER_MINUTE`.
+- **Why:** The previous fixed limit of 120 was below what the dashboard itself uses: each open tab polls about six endpoints every five seconds (about 72 a minute), so two tabs, or one tab plus a phone, were rate-limited. 600 covers several tabs and still bounds a runaway script. Trips are logged as `rate_limit_tripped`.
+- **How to apply:** If a change adds an endpoint to the 5-second poll, recount the per-tab rate and revisit the default.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30

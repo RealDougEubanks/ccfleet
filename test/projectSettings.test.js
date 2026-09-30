@@ -81,7 +81,7 @@ test('listSettings returns a copy callers cannot mutate', async (t) => {
 
 test('setSettings rejects invalid project names', async (t) => {
   const { mod } = await freshSettings(t);
-  for (const bad of ['', '..', 'a/b', 'a b', 'x'.repeat(65), '__proto__', null]) {
+  for (const bad of ['', '..', 'a/b/c', 'default/x', 'Work/x', '/x', 'a b', 'x'.repeat(65), '__proto__', null]) {
     await assert.rejects(mod.setSettings(bad, { ...INHERIT, effort: 'high' }), { code: 'INVALID_PROJECT' }, `accepted ${JSON.stringify(bad)}`);
   }
 });

@@ -18,24 +18,29 @@ const { z } = require('zod');
 
 const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
-const { listProjects, projectExists } = require('./lib/projects');
+const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
+const rootSettings = require('./lib/rootSettings');
+const {
+  DEFAULT_ROOT_KEY, displayPath, getRoot, getRoots, isValidRootKey, parseProjectKey, projectKey, resolveProject,
+} = require('./lib/roots');
+const { codedError } = require('./lib/stateDir');
 const repos = require('./lib/repos');
 const { globalClaudeSettings } = require('./lib/claude');
-const { isValidSessionName, isValidProjectName, toSessionName } = require('./lib/sanitize');
+const { isValidSessionName, isValidProjectName } = require('./lib/sanitize');
 
 const PORT = Number(process.env.PORT || 3001);
 const REMOTE_NAME_RE = /^[a-zA-Z0-9._-]+$/;
 
-function getGitRoot() { return process.env.GIT_ROOT; }
-
 // ---- startup validation ----
 
-if (!getGitRoot()) {
-  logger.error('GIT_ROOT must be set');
+try {
+  getRoots();
+} catch (err) {
+  logger.error({ event: 'config_error', code: err.code }, err.message);
   process.exit(1);
 }
 
@@ -59,10 +64,24 @@ process.on('uncaughtException', (err) => {
 
 // ---- mutable config — updated by POST /api/system/reload ----
 
-const RELOADABLE_KEYS = ['GIT_ROOT', 'TTYD_URL', 'REMOTE_CONTROL_URL', 'LOG_LEVEL'];
+const RELOADABLE_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS', 'TTYD_URL', 'REMOTE_CONTROL_URL', 'LOG_LEVEL'];
+const ROOT_ENV_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS'];
 
+// A bad root config in .env is rejected and the running roots are kept, so a
+// typo cannot take every project off the dashboard.
 function reloadConfig() {
+  const before = Object.fromEntries(ROOT_ENV_KEYS.map((k) => [k, process.env[k]]));
   require('dotenv').config({ override: true });
+  try {
+    getRoots();
+  } catch (err) {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    logger.error({ event: 'config_reload_rejected', code: err.code, err: err.message }, 'config reload rejected — keeping the current roots');
+    throw err;
+  }
   logger.level = process.env.LOG_LEVEL || 'info';
   const updated = RELOADABLE_KEYS.filter((k) => process.env[k] !== undefined);
   logger.info({ event: 'config_reload', updated }, 'config reloaded');
@@ -104,11 +123,25 @@ app.use(pinoHttp({ logger, customLogLevel: (req, res, err) => {
 // 64kb accommodates .env files; all routes enforce tighter limits via Zod schemas.
 app.use(express.json({ limit: '64kb' }));
 
+// Each open dashboard polls about six endpoints every 5 seconds (~72
+// requests a minute), so the default leaves room for several tabs.
+const DEFAULT_RATE_LIMIT = 600;
+const rawRateLimit = process.env.RATE_LIMIT_PER_MINUTE;
+const rateLimitPerMinute = rawRateLimit === undefined || rawRateLimit === '' ? DEFAULT_RATE_LIMIT : Number(rawRateLimit);
+if (!Number.isInteger(rateLimitPerMinute) || rateLimitPerMinute < 1 || rateLimitPerMinute > 100000) {
+  logger.error({ event: 'config_error', field: 'RATE_LIMIT_PER_MINUTE' }, 'RATE_LIMIT_PER_MINUTE must be a whole number from 1 to 100000');
+  process.exit(1);
+}
+
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: rateLimitPerMinute,
   standardHeaders: true,
   legacyHeaders: false,
+  handler: (req, res, _next, options) => {
+    logger.warn({ event: 'rate_limit_tripped', ip: req.ip, path: req.path, limit: options.max }, 'rate limit reached');
+    res.status(options.statusCode).json({ error: 'too many requests — try again in a minute' });
+  },
 });
 
 // ---- health: unauthenticated, before rate limit ----
@@ -130,7 +163,7 @@ app.get('/readyz', async (_req, res) => {
 
 app.get('/health', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
-  const checks = await health.runChecks(getGitRoot());
+  const checks = await health.runChecks(getRoots());
   const status = health.overallStatus(checks);
   res.status(status === 'fail' ? 503 : 200).json({
     status,
@@ -170,8 +203,11 @@ function requireJson(req, res, next) {
 
 // ---- schemas ----
 
+const rootField = z.string().min(1).max(24).optional();
+
 const createSessionSchema = z.object({
   project_name: z.string().min(1).max(64),
+  root: rootField,
 }).strict();
 
 const updateEnvSchema = z.object({
@@ -184,16 +220,19 @@ const setAutostartSchema = z.object({
 
 const createProjectSchema = z.object({
   name: z.string().min(1).max(64),
+  root: rootField,
 }).strict();
 
 const cloneProjectSchema = z.object({
   url: z.string().min(1).max(repos.MAX_URL_LENGTH + 64),
   name: z.string().max(64).optional(),
+  root: rootField,
 }).strict();
 
 const STATE_FILE_ERRORS = new Set([
   'AUTOSTART_FILE_INVALID', 'AUTOSTART_FILE_UNREADABLE',
   'SETTINGS_FILE_INVALID', 'SETTINGS_FILE_UNREADABLE',
+  'ROOTS_FILE_INVALID', 'ROOTS_FILE_UNREADABLE',
   'INVALID_STATE_DIR',
 ]);
 
@@ -202,9 +241,72 @@ function stateFileError(res, err) {
   return res.status(500).json({ error: 'a ccfleet state file is unreadable or invalid — see the ccfleet log', code: err.code });
 }
 
+// ---- roots and project identity ----
+
+const LOOKUP_ERRORS = {
+  INVALID_PROJECT: { status: 400, message: 'invalid project name' },
+  INVALID_ROOT: { status: 400, message: 'invalid root' },
+  UNKNOWN_ROOT: { status: 404 },
+};
+
+// Returns true when it sent a response for a root/project lookup error.
+function sendLookupError(res, err) {
+  const known = LOOKUP_ERRORS[err.code];
+  if (!known) return false;
+  res.status(known.status).json({ error: known.message || err.message, code: err.code });
+  return true;
+}
+
+// Routes with :project_name take the root as ?root=<key>; it defaults to
+// GIT_ROOT so clients written before roots existed keep working.
+function queryRoot(req) {
+  const { root } = req.query;
+  if (root !== undefined && typeof root !== 'string') throw codedError('INVALID_ROOT', 'invalid root');
+  return root;
+}
+
+function projectFromParams(req) {
+  return resolveProject(queryRoot(req), req.params.project_name);
+}
+
+// Format checks only, for requests that must still work after a project or
+// its root has been removed (turning autostart off, clearing settings).
+function keyFromParams(req) {
+  const rootKey = queryRoot(req) ?? DEFAULT_ROOT_KEY;
+  if (!isValidRootKey(rootKey)) throw codedError('INVALID_ROOT', 'invalid root');
+  if (!isValidProjectName(req.params.project_name)) throw codedError('INVALID_PROJECT', 'invalid project name');
+  return projectKey(rootKey, req.params.project_name);
+}
+
+function rootOrThrow(rootKey) {
+  const key = rootKey ?? DEFAULT_ROOT_KEY;
+  if (!isValidRootKey(key)) throw codedError('INVALID_ROOT', 'invalid root');
+  const root = getRoot(key);
+  if (!root) {
+    throw codedError('UNKNOWN_ROOT', rootKey === undefined ? 'root is required: no GIT_ROOT is configured' : `root "${key}" is not configured`);
+  }
+  return root;
+}
+
+function projectExistsOnDisk(project) {
+  return projectExists(project.root.path, project.name);
+}
+
+// Refuses a project whose tmux session name is shared with another project,
+// so starting one can never attach to or replace the other's session.
+async function startProjectSession(project) {
+  const { projects } = await listAllProjects(getRoots());
+  const entry = projects.find((p) => p.key === project.key);
+  if (entry && entry.session_conflict) {
+    throw codedError('SESSION_NAME_CONFLICT', `another project also maps to tmux session "${project.sessionName}"; rename one of the folders`);
+  }
+  return tmux.createSession(project);
+}
+
 // ---- API routes ----
 
 const SAFE_URL_RE = /^https?:\/\//i;
+const ROOT_COLORS = 6;
 
 app.get('/api/config', (_req, res) => {
   const rawRemote = process.env.REMOTE_CONTROL_URL || 'https://claude.ai/code';
@@ -219,10 +321,63 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
+app.get('/api/roots', async (_req, res, next) => {
+  try {
+    const stored = await rootSettings.listRootSettings();
+    const roots = getRoots().map((r, i) => {
+      const { display_name: displayName, ...overrides } = stored[r.key] || {};
+      return {
+        key: r.key,
+        display_name: displayName || (r.isDefault ? 'Default' : r.key),
+        path: displayPath(r.path),
+        is_default: r.isDefault,
+        color: i % ROOT_COLORS,
+        overrides,
+      };
+    });
+    res.json({ roots, defaults: globalClaudeSettings() });
+  } catch (err) {
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  }
+});
+
+app.put('/api/roots/:root_key/settings', requireJson, async (req, res, next) => {
+  try {
+    const { root_key: rootKey } = req.params;
+    if (!isValidRootKey(rootKey)) return res.status(400).json({ error: 'invalid root' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const clearing = ['display_name', 'model', 'effort', 'skip_permissions'].every((k) => body[k] === null);
+    // Clearing settings of a root removed from .env must still work.
+    if (!clearing && !getRoot(rootKey)) return res.status(404).json({ error: `root "${rootKey}" is not configured` });
+    const saved = await rootSettings.setRootSettings(rootKey, body);
+    const logFields = { event: 'root_settings_updated', root: rootKey, settings: saved, ip: req.ip };
+    if (saved.skip_permissions === true) {
+      logger.warn(logFields, 'root settings changed — permission prompts disabled for every project in this root');
+    } else {
+      logger.info(logFields, 'root settings changed');
+    }
+    res.json({ root: rootKey, settings: saved });
+  } catch (err) {
+    if (err.code === 'INVALID_SETTINGS' || err.code === 'INVALID_ROOT') return res.status(400).json({ error: err.message });
+    if (err.code === 'SETTINGS_LIMIT') return res.status(422).json({ error: err.message });
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  }
+});
+
 app.get('/api/projects', async (_req, res, next) => {
   try {
-    const projects = (await listProjects(getGitRoot())).filter((p) => !repos.isCloning(p.name));
-    res.json({ projects });
+    const roots = getRoots();
+    const { projects, rootErrors } = await listAllProjects(roots);
+    for (const { root, error } of rootErrors) {
+      logger.warn({ event: 'root_unreadable', root, err: error.message }, 'a root could not be read');
+    }
+    if (rootErrors.length === roots.length) throw rootErrors[0].error;
+    res.json({
+      projects: projects.filter((p) => !repos.isCloning(p.key)),
+      root_errors: rootErrors.map((e) => e.root),
+    });
   } catch (err) {
     next(err);
   }
@@ -230,18 +385,21 @@ app.get('/api/projects', async (_req, res, next) => {
 
 app.get('/api/sessions', async (_req, res, next) => {
   try {
-    const [allSessions, projects] = await Promise.all([
+    const [allSessions, { projects }] = await Promise.all([
       tmux.listSessions(),
-      listProjects(getGitRoot()),
+      listAllProjects(getRoots()),
     ]);
-    // Index by session_name so we can restore the real directory name.
-    // listSessions() sets project_name = session_name (dots replaced with
-    // underscores), which breaks .env lookups for directories like
-    // PropagateHosting.com whose session name is PropagateHosting_com.
-    const projectBySession = new Map(projects.map((p) => [p.session_name, p]));
+    // Index by session name to recover the real folder name and root:
+    // PropagateHosting.com runs as PropagateHosting_com, and a project in
+    // root "work" runs as work-<name>.
+    const projectBySession = new Map();
+    for (const p of projects) if (!projectBySession.has(p.session_name)) projectBySession.set(p.session_name, p);
     const sessions = allSessions
       .filter((s) => projectBySession.has(s.session_name))
-      .map((s) => ({ ...s, project_name: projectBySession.get(s.session_name).name }));
+      .map((s) => {
+        const p = projectBySession.get(s.session_name);
+        return { ...s, project_name: p.name, root: p.root, key: p.key, session_conflict: p.session_conflict };
+      });
     res.json({ sessions });
   } catch (err) {
     next(err);
@@ -254,38 +412,37 @@ app.post('/api/sessions', async (req, res, next) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'invalid request body' });
     }
-    const { project_name: projectName } = parsed.data;
-
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    if (!(await projectExists(getGitRoot(), projectName))) {
+    const project = resolveProject(parsed.data.root, parsed.data.project_name);
+    if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
-    if (repos.isCloning(projectName)) {
+    if (repos.isCloning(project.key)) {
       return res.status(409).json({ error: 'project is still cloning' });
     }
 
     try {
-      const result = await tmux.createSession(getGitRoot(), projectName);
+      const result = await startProjectSession(project);
       const session = await tmux.getSession(result.sessionName);
       logger.info({
         event: 'session_created',
         session_name: result.sessionName,
+        root: project.root.key,
         remote_control_name: result.remoteControlName,
         continued: result.continueExisting,
         trust_granted: result.trustGranted,
         overrides: result.overrides,
       }, 'session created');
-      return res.status(201).json(session);
+      return res.status(201).json({ ...session, project_name: project.name, root: project.root.key, key: project.key });
     } catch (err) {
       if (err.code === 'SESSION_EXISTS') {
         return res.status(409).json({ error: 'session already exists' });
       }
+      if (err.code === 'SESSION_NAME_CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
       if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
       throw err;
     }
   } catch (err) {
+    if (sendLookupError(res, err)) return;
     next(err);
   }
 });
@@ -351,19 +508,11 @@ async function ensureEnvIgnored(gitignorePath) {
 
 app.get('/api/projects/:project_name/env', async (req, res, next) => {
   try {
-    const { project_name: projectName } = req.params;
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    const gitRoot = getGitRoot();
-    const projectDir = path.join(gitRoot, projectName);
-    if (!path.resolve(projectDir).startsWith(path.resolve(gitRoot) + path.sep)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    if (!(await projectExists(gitRoot, projectName))) {
+    const project = projectFromParams(req);
+    if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
-    const envPath = path.join(projectDir, '.env');
+    const envPath = path.join(project.dir, '.env');
     try {
       // Use a single file handle so stat and read operate on the same inode,
       // eliminating the TOCTOU window between the size check and the read.
@@ -383,22 +532,15 @@ app.get('/api/projects/:project_name/env', async (req, res, next) => {
       throw err;
     }
   } catch (err) {
+    if (sendLookupError(res, err)) return;
     next(err);
   }
 });
 
 app.put('/api/projects/:project_name/env', requireJson, async (req, res, next) => {
   try {
-    const { project_name: projectName } = req.params;
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    const gitRoot = getGitRoot();
-    const projectDir = path.join(gitRoot, projectName);
-    if (!path.resolve(projectDir).startsWith(path.resolve(gitRoot) + path.sep)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    if (!(await projectExists(gitRoot, projectName))) {
+    const project = projectFromParams(req);
+    if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
     const parsed = updateEnvSchema.safeParse(req.body);
@@ -410,7 +552,7 @@ app.put('/api/projects/:project_name/env', requireJson, async (req, res, next) =
       .split('\x00').join('')
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n');
-    const envPath = path.join(projectDir, '.env');
+    const envPath = path.join(project.dir, '.env');
     const tmp = `${envPath}.ccfleet.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
     try {
       await fs.writeFile(tmp, content, { mode: 0o600 });
@@ -421,29 +563,27 @@ app.put('/api/projects/:project_name/env', requireJson, async (req, res, next) =
     }
 
     // Ensure .env is in the project's .gitignore so it isn't accidentally committed.
-    await ensureEnvIgnored(path.join(projectDir, '.gitignore'));
+    await ensureEnvIgnored(path.join(project.dir, '.gitignore'));
 
-    logger.info({ event: 'env_updated', project: projectName }, '.env updated');
+    logger.info({ event: 'env_updated', project: project.name, root: project.root.key }, '.env updated');
     res.json({ ok: true });
   } catch (err) {
+    if (sendLookupError(res, err)) return;
     next(err);
   }
 });
 
 app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req, res, next) => {
   try {
-    const { project_name: projectName } = req.params;
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
-    if (!(await projectExists(getGitRoot(), projectName))) {
+    const project = projectFromParams(req);
+    if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
-    const sessionName = toSessionName(projectName);
-    await tmux.reloadSession(sessionName, getGitRoot(), projectName);
-    logger.info({ event: 'session_reloaded', project: projectName }, 'session reloaded to apply updated env');
+    await tmux.reloadSession(project);
+    logger.info({ event: 'session_reloaded', project: project.name, root: project.root.key }, 'session reloaded to apply updated env');
     res.json({ ok: true });
   } catch (err) {
+    if (sendLookupError(res, err)) return;
     if (err.code === 'SESSION_NOT_FOUND') return res.status(404).json({ error: 'no active session for this project' });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
@@ -464,10 +604,7 @@ app.get('/api/autostart', async (_req, res, next) => {
 
 app.put('/api/projects/:project_name/autostart', requireJson, async (req, res, next) => {
   try {
-    const { project_name: projectName } = req.params;
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
+    const key = keyFromParams(req);
     const parsed = setAutostartSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'invalid request body' });
@@ -475,13 +612,14 @@ app.put('/api/projects/:project_name/autostart', requireJson, async (req, res, n
     const { enabled } = parsed.data;
     // Disabling a project that has since been deleted must still work, so
     // only enabling requires the directory to exist.
-    if (enabled && !(await projectExists(getGitRoot(), projectName))) {
+    if (enabled && !(await projectExistsOnDisk(projectFromParams(req)))) {
       return res.status(404).json({ error: 'project not found' });
     }
-    const projects = await autostart.setAutostart(projectName, enabled);
-    logger.info({ event: 'autostart_updated', project: projectName, enabled, ip: req.ip }, 'autostart setting changed');
-    res.json({ project_name: projectName, enabled, projects });
+    const projects = await autostart.setAutostart(key, enabled);
+    logger.info({ event: 'autostart_updated', project: key, enabled, ip: req.ip }, 'autostart setting changed');
+    res.json({ project_name: req.params.project_name, key, enabled, projects });
   } catch (err) {
+    if (sendLookupError(res, err)) return;
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     if (err.code === 'AUTOSTART_LIMIT') return res.status(422).json({ error: err.message });
     next(err);
@@ -501,28 +639,24 @@ app.get('/api/settings', async (_req, res, next) => {
 
 app.put('/api/projects/:project_name/settings', requireJson, async (req, res, next) => {
   try {
-    const { project_name: projectName } = req.params;
-    if (!isValidProjectName(projectName)) {
-      return res.status(400).json({ error: 'invalid project name' });
-    }
+    const key = keyFromParams(req);
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const clearing = body.model === null && body.effort === null && body.skip_permissions === null;
     // Clearing the overrides of a deleted project must still work.
-    if (!clearing && !(await projectExists(getGitRoot(), projectName))) {
+    if (!clearing && !(await projectExistsOnDisk(projectFromParams(req)))) {
       return res.status(404).json({ error: 'project not found' });
     }
-    const overrides = await projectSettings.setSettings(projectName, body);
-    const logFields = { event: 'settings_updated', project: projectName, overrides, ip: req.ip };
+    const overrides = await projectSettings.setSettings(key, body);
+    const logFields = { event: 'settings_updated', project: key, overrides, ip: req.ip };
     if (overrides.skip_permissions === true) {
       logger.warn(logFields, 'project settings changed — permission prompts disabled for this project');
     } else {
       logger.info(logFields, 'project settings changed');
     }
-    res.json({ project_name: projectName, overrides });
+    res.json({ project_name: req.params.project_name, key, overrides });
   } catch (err) {
-    if (err.code === 'INVALID_SETTINGS' || err.code === 'INVALID_PROJECT') {
-      return res.status(400).json({ error: err.message });
-    }
+    if (sendLookupError(res, err)) return;
+    if (err.code === 'INVALID_SETTINGS') return res.status(400).json({ error: err.message });
     if (err.code === 'SETTINGS_LIMIT') return res.status(422).json({ error: err.message });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
@@ -533,15 +667,16 @@ app.put('/api/projects/:project_name/settings', requireJson, async (req, res, ne
 
 // A new folder reuses a name that may have old autostart or settings entries
 // from a deleted repo. Those belong to the old repo, so drop them first.
-async function clearStaleState(projectName) {
-  await autostart.setAutostart(projectName, false);
-  await projectSettings.clearSettings(projectName);
+async function clearStaleState(key) {
+  await autostart.setAutostart(key, false);
+  await projectSettings.clearSettings(key);
 }
 
 function repoError(res, err) {
-  if (err.code === 'INVALID_PROJECT' || err.code === 'INVALID_CLONE_URL') {
+  if (err.code === 'INVALID_PROJECT' || err.code === 'INVALID_CLONE_URL' || err.code === 'INVALID_ROOT') {
     return res.status(400).json({ error: err.message, code: err.code });
   }
+  if (err.code === 'UNKNOWN_ROOT') return res.status(404).json({ error: err.message, code: err.code });
   if (err.code === 'PROJECT_EXISTS') return res.status(409).json({ error: err.message, code: err.code });
   if (err.code === 'CLONE_LIMIT') return res.status(429).json({ error: err.message, code: err.code });
   if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
@@ -555,16 +690,18 @@ app.post('/api/projects', requireJson, async (req, res, next) => {
       return res.status(400).json({ error: 'invalid request body' });
     }
     const { name } = parsed.data;
-    const target = await repos.reserveProjectDir(getGitRoot(), name);
+    const root = rootOrThrow(parsed.data.root);
+    const key = projectKey(root.key, name);
+    const target = await repos.reserveProjectDir(root.path, name);
     try {
-      await clearStaleState(name);
+      await clearStaleState(key);
       await repos.gitInit(target);
     } catch (err) {
       await repos.releaseProjectDir(target);
       throw err;
     }
-    logger.info({ event: 'repo_created', project_name: name, ip: req.ip }, 'empty repo created');
-    res.status(201).json({ project_name: name });
+    logger.info({ event: 'repo_created', project_name: name, root: root.key, ip: req.ip }, 'empty repo created');
+    res.status(201).json({ project_name: name, root: root.key, key });
   } catch (err) {
     if (repoError(res, err)) return;
     next(err);
@@ -577,8 +714,10 @@ app.post('/api/projects/clone', requireJson, async (req, res, next) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'invalid request body' });
     }
+    const root = rootOrThrow(parsed.data.root);
     const job = await repos.startClone({
-      gitRoot: getGitRoot(),
+      gitRoot: root.path,
+      rootKey: root.key,
       url: parsed.data.url,
       name: parsed.data.name || undefined,
       logger,
@@ -652,7 +791,7 @@ app.get('/api/system/resources', async (_req, res, next) => {
     const cores = os.cpus().length;
     const load1 = os.loadavg()[0];
 
-    const statfs = await fs.statfs(getGitRoot());
+    const statfs = await fs.statfs(getRoots()[0].path);
     const diskTotal = statfs.blocks * statfs.bsize;
     const diskUsed = (statfs.blocks - statfs.bavail) * statfs.bsize;
 
@@ -671,8 +810,11 @@ app.get('/api/system/resources', async (_req, res, next) => {
 // ---- system control ----
 
 app.post('/api/system/reload', requireJson, (_req, res) => {
-  const updated = reloadConfig();
-  res.json({ reloaded: updated });
+  try {
+    res.json({ reloaded: reloadConfig() });
+  } catch (err) {
+    res.status(422).json({ error: err.message, code: err.code });
+  }
 });
 
 app.post('/api/system/restart', requireJson, (req, res) => {
@@ -709,11 +851,23 @@ app.use((err, req, res, _next) => {
 
 if (require.main === module) {
   app.listen(PORT, () => {
-    logger.info({ event: 'startup', port: PORT, git_root: getGitRoot() }, 'ccfleet listening');
+    logger.info({ event: 'startup', port: PORT, roots: getRoots().map((r) => ({ key: r.key, path: r.path })) }, 'ccfleet listening');
+    const projectForKey = (key) => {
+      const parsed = parseProjectKey(key);
+      if (!parsed) throw codedError('INVALID_PROJECT', 'invalid project key');
+      return resolveProject(parsed.rootKey, parsed.name);
+    };
     autostart.runAutostart({
       logger,
-      projectExists: (name) => projectExists(getGitRoot(), name),
-      createSession: (name) => tmux.createSession(getGitRoot(), name),
+      projectExists: async (key) => {
+        try {
+          return await projectExistsOnDisk(projectForKey(key));
+        } catch (err) {
+          if (err.code === 'UNKNOWN_ROOT' || err.code === 'INVALID_PROJECT') return false;
+          throw err;
+        }
+      },
+      createSession: (key) => startProjectSession(projectForKey(key)),
     });
   });
 }

@@ -287,3 +287,20 @@ test('startClone rejects a URL whose folder name cannot be derived or is unsafe'
     { code: 'INVALID_PROJECT' },
   );
 });
+
+test('clones are tracked per root, so one name can clone into two roots', async (t) => {
+  const { mod, root } = await freshRepos(t);
+  const other = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-repos-other-'));
+  t.after(() => fs.rm(other, { recursive: true, force: true }));
+  const git = fakeGit({ hold: true });
+  const prepared = [];
+  const prepare = async (key) => { prepared.push(key); };
+  const a = await mod.startClone({ gitRoot: root, url: 'https://github.com/o/api.git', logger: silentLogger(), prepare, runGit: git.runGit });
+  const b = await mod.startClone({ gitRoot: other, rootKey: 'work', url: 'https://github.com/o/api.git', logger: silentLogger(), prepare, runGit: git.runGit });
+  assert.deepEqual([a.key, a.root, b.key, b.root], ['api', 'default', 'work/api', 'work']);
+  assert.deepEqual(prepared, ['api', 'work/api']);
+  assert.ok(mod.isCloning('api') && mod.isCloning('work/api'));
+  git.release();
+  await Promise.all([mod.waitForClone('api'), mod.waitForClone('work/api')]);
+  assert.deepEqual(mod.listClones().map((c) => c.key).sort(), ['api', 'work/api']);
+});

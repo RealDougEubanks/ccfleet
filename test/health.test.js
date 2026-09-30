@@ -2,7 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { authCheckStatus, overallStatus, parseAuthStatus } = require('../lib/health');
+const os = require('os');
+const { authCheckStatus, overallStatus, parseAuthStatus, runChecks } = require('../lib/health');
 
 function checks(overrides) {
   return {
@@ -85,4 +86,26 @@ test('parseAuthStatus handles malformed and non-object output', () => {
 
 test('parseAuthStatus ignores a non-string authMethod', () => {
   assert.equal(parseAuthStatus(JSON.stringify({ loggedIn: true, authMethod: { x: 1 } })).method, null);
+});
+
+test('overallStatus is degraded when only some roots are readable', () => {
+  assert.equal(
+    overallStatus(checks({ git_root: { status: 'degraded' } })),
+    'degraded',
+  );
+});
+
+test('runChecks reports each root by key and never by path', async () => {
+  const checks = await runChecks([
+    { key: 'default', path: os.tmpdir() },
+    { key: 'usb', path: '/nonexistent/ccfleet-usb' },
+  ]);
+  assert.equal(checks.git_root.status, 'degraded');
+  assert.deepEqual(checks.git_root.roots, { default: 'ok', usb: 'fail' });
+  assert.ok(!JSON.stringify(checks).includes('/nonexistent'));
+});
+
+test('runChecks fails the root check when no root is readable', async () => {
+  const checks = await runChecks([{ key: 'usb', path: '/nonexistent/ccfleet-usb' }]);
+  assert.equal(checks.git_root.status, 'fail');
 });
