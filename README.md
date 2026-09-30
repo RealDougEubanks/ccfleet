@@ -34,7 +34,7 @@ git clone <repo-url>
 cd ccfleet
 npm ci --omit=dev
 cp .env.example .env   # fill in GIT_ROOT at minimum
-npm test               # 99/99 should pass
+npm test               # 119/119 should pass
 npm start
 ```
 
@@ -103,6 +103,7 @@ graph LR
 | `lib/tmux.js` | Wraps `tmux list-sessions`, `new-session`, `kill-session`, `respawn-pane` |
 | `lib/git.js` | Extracts the project name from `git remote get-url origin` |
 | `lib/claude.js` | Builds the `claude` launch command and checks for prior session history |
+| `lib/autostart.js` | Stores the Start at boot list and starts those sessions when ccfleet starts |
 | `lib/health.js` | Synthetic probes for `tmux`, `claude`, and `GIT_ROOT` |
 | `lib/sanitize.js` | Strict input validators (project names, session names) |
 | `public/` | Static frontend (vanilla JS, no build step) |
@@ -117,7 +118,7 @@ graph LR
 | Command | What it does |
 |---------|--------------|
 | `npm ci --omit=dev` | Install production dependencies (use `npm ci` for dev/test) |
-| `npm test` | Run the unit test suite (99 tests) |
+| `npm test` | Run the unit test suite (119 tests) |
 | `npm run lint` | Run ESLint across all source files |
 | `npm start` | Start the Express server |
 | `docker compose up -d` | Run in Docker — **Linux hosts only** (see `Dockerfile`, `docker-compose.yml`) |
@@ -160,6 +161,17 @@ See [`docs/ENV_VARS.md`](docs/ENV_VARS.md) for the full reference.
 | `TTYD_URL` | no | URL of optional `ttyd` terminal |
 | `REMOTE_CONTROL_URL` | no | Override for the Open button (default `https://claude.ai/code`) |
 | `LOG_LEVEL` | no | `pino` log level (default `info`) |
+| `CCFLEET_STATE_DIR` | no | Absolute path for ccfleet's own state (the autostart list). Defaults to `~/Library/Application Support/ccfleet` on macOS, `~/.local/state/ccfleet` elsewhere |
+
+## Start sessions at boot
+
+Tick **Start at boot** on any project row or session card. Whenever ccfleet starts, it starts a session for every ticked project that isn't already running. With the Option C service installed, that includes every boot, before anyone logs in. Use it for projects with scheduled tasks that need a live session.
+
+- Projects start one at a time. A failed start (tmux or the network not ready yet, say) is retried for about two minutes before ccfleet gives up on that project and moves on. A project it gave up on shows an **autostart failed** badge; the ccfleet log has the details (`autostart_failed` events).
+- This also runs when ccfleet restarts, including the dashboard's Restart button. A session you killed by hand comes back after a restart if its box is still ticked.
+- ccfleet does not watch sessions after startup. If a session dies later, it stays down until you start it or ccfleet restarts.
+- The list lives outside the repo, in `~/Library/Application Support/ccfleet/autostart.json` on macOS or `~/.local/state/ccfleet/autostart.json` on Linux. Set `CCFLEET_STATE_DIR` to move it. If you edit it by hand, restart ccfleet to pick up the change.
+- Under Docker the state directory is inside the container. Mount a volume and point `CCFLEET_STATE_DIR` at it, or the list is lost when the container is recreated.
 
 ## Claude login
 

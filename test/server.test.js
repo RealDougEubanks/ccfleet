@@ -12,6 +12,9 @@ const path = require('path');
 const tmpGitRoot = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ccfleet-srv-'));
 process.env.GIT_ROOT = tmpGitRoot;
 process.env.REMOTE_CONTROL_PREFIX = 'TestHost';
+// Keep autostart writes away from the developer's real state directory.
+const tmpStateDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ccfleet-srv-state-'));
+process.env.CCFLEET_STATE_DIR = tmpStateDir;
 delete process.env.BASIC_AUTH_USER;
 delete process.env.BASIC_AUTH_PASS;
 
@@ -28,6 +31,7 @@ before(async () => {
 after(async () => {
   server.close();
   await fs.rm(tmpGitRoot, { recursive: true, force: true });
+  await fs.rm(tmpStateDir, { recursive: true, force: true });
 });
 
 function get(url, headers = {}) {
@@ -359,6 +363,99 @@ test('POST /api/projects/:name/sessions/reload for project with no active sessio
     const res = await post('/api/projects/reload-test/sessions/reload', {});
     assert.equal(res.status, 404);
   } finally {
+    await fs.rm(projectDir, { recursive: true, force: true });
+  }
+});
+
+// ---- autostart --------------------------------------------------------------
+
+function put(url, body, extraHeaders = {}) {
+  return post(url, body, extraHeaders, 'PUT');
+}
+
+test('GET /api/autostart returns the list and no run when none has happened', async () => {
+  const res = await get('/api/autostart');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'private, no-store');
+  const body = await res.json();
+  assert.ok(Array.isArray(body.projects));
+  assert.equal(body.last_run, null);
+});
+
+test('PUT /api/projects/:name/autostart enables and disables a project', async () => {
+  const projectDir = path.join(tmpGitRoot, 'autostart-proj');
+  await fs.mkdir(path.join(projectDir, '.git'), { recursive: true });
+  try {
+    let res = await put('/api/projects/autostart-proj/autostart', { enabled: true });
+    assert.equal(res.status, 200);
+    let body = await res.json();
+    assert.equal(body.enabled, true);
+    assert.ok(body.projects.includes('autostart-proj'));
+
+    body = await (await get('/api/autostart')).json();
+    assert.ok(body.projects.includes('autostart-proj'));
+
+    res = await put('/api/projects/autostart-proj/autostart', { enabled: false });
+    assert.equal(res.status, 200);
+    body = await res.json();
+    assert.ok(!body.projects.includes('autostart-proj'));
+  } finally {
+    await fs.rm(projectDir, { recursive: true, force: true });
+  }
+});
+
+test('PUT /api/projects/:name/autostart can disable a project that no longer exists', async () => {
+  const projectDir = path.join(tmpGitRoot, 'autostart-gone');
+  await fs.mkdir(path.join(projectDir, '.git'), { recursive: true });
+  await put('/api/projects/autostart-gone/autostart', { enabled: true });
+  await fs.rm(projectDir, { recursive: true, force: true });
+  const res = await put('/api/projects/autostart-gone/autostart', { enabled: false });
+  assert.equal(res.status, 200);
+  assert.ok(!(await res.json()).projects.includes('autostart-gone'));
+});
+
+test('PUT /api/projects/:name/autostart returns 404 when enabling a missing project', async () => {
+  const res = await put('/api/projects/does-not-exist/autostart', { enabled: true });
+  assert.equal(res.status, 404);
+});
+
+test('PUT /api/projects/:name/autostart rejects invalid project names', async () => {
+  for (const bad of ['a;b', 'a%2Fb', 'x'.repeat(65), 'a%20b']) {
+    const res = await put(`/api/projects/${bad}/autostart`, { enabled: true });
+    assert.equal(res.status, 400, `accepted ${bad}`);
+  }
+});
+
+test('PUT /api/projects/:name/autostart rejects invalid bodies', async () => {
+  for (const body of [{}, { enabled: 'yes' }, { enabled: 1 }, { enabled: true, extra: 1 }, []]) {
+    const res = await put('/api/projects/any/autostart', body);
+    assert.equal(res.status, 400, `accepted ${JSON.stringify(body)}`);
+  }
+});
+
+test('PUT /api/projects/:name/autostart requires application/json', async () => {
+  const res = await fetch(`${base}/api/projects/any/autostart`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'enabled=true',
+  });
+  assert.equal(res.status, 415);
+});
+
+test('autostart routes return 500 with a code when the list file is corrupt', async () => {
+  const file = path.join(tmpStateDir, 'autostart.json');
+  const projectDir = path.join(tmpGitRoot, 'autostart-corrupt');
+  await fs.mkdir(path.join(projectDir, '.git'), { recursive: true });
+  const before = await fs.readFile(file, 'utf8').catch(() => null);
+  await fs.writeFile(file, '{corrupt');
+  try {
+    const res = await put('/api/projects/autostart-corrupt/autostart', { enabled: true });
+    assert.equal(res.status, 500);
+    assert.equal((await res.json()).code, 'AUTOSTART_FILE_INVALID');
+    assert.equal(await fs.readFile(file, 'utf8'), '{corrupt');
+  } finally {
+    if (before === null) await fs.rm(file, { force: true });
+    else await fs.writeFile(file, before);
     await fs.rm(projectDir, { recursive: true, force: true });
   }
 });

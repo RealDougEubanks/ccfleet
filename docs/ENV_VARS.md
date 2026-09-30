@@ -26,6 +26,7 @@ cp .env.example .env
 | `TTYD_URL` | no | empty | URL of the optional `ttyd` browser terminal. Attach button hidden when unset | `server.js` |
 | `REMOTE_CONTROL_URL` | no | `https://claude.ai/code` | URL the Open button deep-links to | `server.js` |
 | `LOG_LEVEL` | no | `info` | `pino` log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) | `lib/logger.js` |
+| `CCFLEET_STATE_DIR` | no | macOS: `~/Library/Application Support/ccfleet`; elsewhere: `$XDG_STATE_HOME/ccfleet` or `~/.local/state/ccfleet` | Absolute path where ccfleet keeps its own state (`autostart.json`). A relative path is rejected. Set it under Docker to a mounted volume so the Start at boot list survives container recreation | `lib/autostart.js` |
 | `BASIC_AUTH_USER` | no | — | Username for optional HTTP Basic authentication. Both this and `BASIC_AUTH_PASS` must be set to enable basic auth | `lib/auth.js` |
 | `BASIC_AUTH_PASS` | no | — | Password for optional HTTP Basic authentication | `lib/auth.js` |
 

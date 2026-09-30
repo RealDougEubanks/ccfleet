@@ -177,6 +177,52 @@ Kills the named tmux session.
 - 204 on success
 - The frontend should require a confirmation step before calling this.
 
+### `GET /api/autostart`
+
+Returns the projects set to start whenever ccfleet starts, plus the outcome of the most recent startup run.
+
+**Response:**
+```json
+{
+  "projects": ["ops-support", "credential-config"],
+  "last_run": {
+    "started_at": "2026-09-29T15:09:10Z",
+    "finished_at": "2026-09-29T15:09:31Z",
+    "error_code": null,
+    "results": {
+      "ops-support": { "status": "started", "attempts": 1, "at": "2026-09-29T15:09:14Z" },
+      "credential-config":  { "status": "failed", "attempts": 6, "error_code": "ENOENT", "at": "2026-09-29T15:09:31Z" }
+    }
+  }
+}
+```
+
+- `last_run` is `null` until the startup run has begun.
+- Result `status` is one of `started`, `already_running`, `missing` (the project is no longer in `GIT_ROOT`), or `failed`.
+- `last_run.error_code` is set only when the list itself could not be loaded, in which case `results` is empty.
+- 500 with `{ "error": "...", "code": "AUTOSTART_FILE_INVALID" }` (or `AUTOSTART_FILE_UNREADABLE`, `INVALID_STATE_DIR`) when the state file is corrupt, unreadable, or misconfigured.
+
+### `PUT /api/projects/:project_name/autostart`
+
+Turns autostart on or off for one project. Requires `Content-Type: application/json`.
+
+**Request:**
+```json
+{ "enabled": true }
+```
+
+**Behavior:**
+- 400 for an invalid project name, or a body that is not exactly `{ "enabled": <boolean> }`
+- 415 without a JSON content type
+- 404 when enabling a project that does not exist. Disabling always succeeds, so entries for deleted projects can be cleaned up.
+- 422 when enabling would exceed 200 projects
+- 500 with a `code` when the state file is corrupt or unreadable; the file is never overwritten in that case
+- 200 on success: `{ "project_name": "...", "enabled": true, "projects": [ ...full sorted list... ] }`
+
+**Startup behavior:** once the server is listening, ccfleet goes through the list one project at a time. It skips projects that already have a session and starts the rest with the same code path as `POST /api/sessions`. A failed start is retried after 2s, 5s, 15s, 30s, and 60s. If every attempt fails, that project is recorded as `failed` and the run moves on. Projects start one at a time because each start rewrites `~/.claude.json` to pre-trust the project. The run happens on every ccfleet start, including a restart from the dashboard, so a session you killed comes back after a restart if its toggle is on.
+
+**Storage:** `autostart.json` in ccfleet's state directory: `~/Library/Application Support/ccfleet/` on macOS, `$XDG_STATE_HOME/ccfleet/` or `~/.local/state/ccfleet/` elsewhere, or `CCFLEET_STATE_DIR` if set. The directory is created `0700` and the file is written atomically with mode `0600`. Format: `{ "version": 1, "projects": ["name", ...] }`.
+
 ### `GET /healthz`
 
 Liveness probe. Returns `200 {"status":"ok"}` whenever the process is up. No auth required.
@@ -231,16 +277,19 @@ Single-page app. Three sections, top to bottom:
 ### Active Sessions
 - One card per running session
 - Each card shows: project name, status badge (green = active, yellow = idle, gray = unknown), time since started
-- Two buttons per card:
+- Buttons per card:
   - **Open** — deep-links to `https://claude.ai/code` (Remote Control surface) in a new tab
   - **Attach (terminal)** — opens ttyd in a new tab attached to this session
   - **Kill** — opens a confirm dialog, then `DELETE`s the session
+  - **Start at boot** checkbox — see Available Projects
 - If no sessions are running, show a friendly empty state.
 
 ### Available Projects
 - One row per project under `~/git/` that does *not* currently have a session
 - Each row shows: project name, "Start session" button
 - Tapping "Start session" calls `POST /api/sessions`, then optimistically moves the project to the Active Sessions section
+- A **Start at boot** checkbox on every row and card calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
+- If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.
 
 ### Mobile Layout
 - Single column always — no responsive tricks needed

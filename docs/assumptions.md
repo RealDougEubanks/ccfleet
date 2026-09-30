@@ -144,3 +144,9 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** Do not add token or API-key auth for sessions. If boot-time auth fails on a host whose login is in the Keychain, fix it at the host (log in once over SSH so the CLI writes the credentials file), not with a token. `/health` exposes only `loggedIn` and `authMethod` from `claude auth status`; keep the email and org fields out of it.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-09-29
+
+- **Assumption:** Autostart runs once each time ccfleet starts. It does not watch sessions afterwards, and it keeps its list in a per-user state file outside the repo.
+- **Why:** The goal is that projects with scheduled tasks are running after a reboot. Starting once covers that, and it also covers a crash, since launchd and systemd restart ccfleet. A watchdog that restarted dead sessions would fight the Kill button and hide crash-looping sessions. The list is machine state, not configuration, so it lives in the platform's state directory (`~/Library/Application Support` on macOS, `$XDG_STATE_HOME` on Linux) where a `git pull` or a fresh clone can't touch it. Projects start one at a time because each start does a read-modify-write of `~/.claude.json` to pre-trust the project, and parallel starts would drop each other's entries. A corrupt list is never overwritten: the dashboard disables the toggles and names the error, since silently resetting it would drop sessions from the next boot.
+- **How to apply:** If a watchdog is ever wanted, make it a separate opt-in that respects an explicit Kill. Keep all writes to `autostart.json` inside `setAutostart`, which serializes them.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29

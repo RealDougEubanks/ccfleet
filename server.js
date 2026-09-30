@@ -21,6 +21,7 @@ const { buildAuth } = require('./lib/auth');
 const { listProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
 const health = require('./lib/health');
+const autostart = require('./lib/autostart');
 const { isValidSessionName, isValidProjectName, toSessionName } = require('./lib/sanitize');
 
 const PORT = Number(process.env.PORT || 3001);
@@ -172,6 +173,10 @@ const createSessionSchema = z.object({
 
 const updateEnvSchema = z.object({
   content: z.string().max(65536),
+}).strict();
+
+const setAutostartSchema = z.object({
+  enabled: z.boolean(),
 }).strict();
 
 // ---- API routes ----
@@ -416,6 +421,51 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
   }
 });
 
+// ---- autostart ----
+
+const AUTOSTART_FILE_ERRORS = new Set(['AUTOSTART_FILE_INVALID', 'AUTOSTART_FILE_UNREADABLE', 'INVALID_STATE_DIR']);
+
+function autostartFileError(res, err) {
+  logger.error({ event: 'autostart_config_error', code: err.code, err: err.message }, 'autostart list unavailable');
+  return res.status(500).json({ error: 'autostart list is unreadable or invalid — see the ccfleet log', code: err.code });
+}
+
+app.get('/api/autostart', async (_req, res, next) => {
+  try {
+    const projects = await autostart.listAutostart();
+    res.json({ projects, last_run: autostart.getLastRun() });
+  } catch (err) {
+    if (AUTOSTART_FILE_ERRORS.has(err.code)) return autostartFileError(res, err);
+    next(err);
+  }
+});
+
+app.put('/api/projects/:project_name/autostart', requireJson, async (req, res, next) => {
+  try {
+    const { project_name: projectName } = req.params;
+    if (!isValidProjectName(projectName)) {
+      return res.status(400).json({ error: 'invalid project name' });
+    }
+    const parsed = setAutostartSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid request body' });
+    }
+    const { enabled } = parsed.data;
+    // Disabling a project that has since been deleted must still work, so
+    // only enabling requires the directory to exist.
+    if (enabled && !(await projectExists(getGitRoot(), projectName))) {
+      return res.status(404).json({ error: 'project not found' });
+    }
+    const projects = await autostart.setAutostart(projectName, enabled);
+    logger.info({ event: 'autostart_updated', project: projectName, enabled, ip: req.ip }, 'autostart setting changed');
+    res.json({ project_name: projectName, enabled, projects });
+  } catch (err) {
+    if (AUTOSTART_FILE_ERRORS.has(err.code)) return autostartFileError(res, err);
+    if (err.code === 'AUTOSTART_LIMIT') return res.status(422).json({ error: err.message });
+    next(err);
+  }
+});
+
 // ---- system resources ----
 
 // On macOS, os.freemem() counts compressed pages at their pre-compression size,
@@ -528,6 +578,11 @@ app.use((err, req, res, _next) => {
 if (require.main === module) {
   app.listen(PORT, () => {
     logger.info({ event: 'startup', port: PORT, git_root: getGitRoot() }, 'ccfleet listening');
+    autostart.runAutostart({
+      logger,
+      projectExists: (name) => projectExists(getGitRoot(), name),
+      createSession: (name) => tmux.createSession(getGitRoot(), name),
+    });
   });
 }
 

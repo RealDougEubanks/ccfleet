@@ -6,6 +6,9 @@ const state = {
   config: { remote_control_url: '', ttyd_url: '' },
   projects: [],
   sessions: [],
+  autostart: new Set(),
+  autostartResults: {},
+  autostartError: false,
 };
 
 const el = {
@@ -132,11 +135,25 @@ async function refreshResources() {
   }
 }
 
+async function refreshAutostart() {
+  try {
+    const data = await api('/api/autostart');
+    state.autostart = new Set(data.projects || []);
+    state.autostartResults = (data.last_run && data.last_run.results) || {};
+    state.autostartError = false;
+  } catch (err) {
+    // Surface once, not on every 5s poll.
+    if (!state.autostartError) showToast(`autostart: ${err.message}`, 'error');
+    state.autostartError = true;
+  }
+}
+
 async function refresh() {
   try {
     const [projects, sessions] = await Promise.all([
       api('/api/projects'),
       api('/api/sessions'),
+      refreshAutostart(),
     ]);
     state.projects = projects.projects || [];
     state.sessions = sessions.sessions || [];
@@ -176,10 +193,51 @@ function render() {
   }
 }
 
+function renderAutostartToggle(projectName) {
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = state.autostart.has(projectName);
+  input.disabled = state.autostartError;
+  input.addEventListener('change', () => setAutostart(projectName, input));
+
+  const label = elem('label', 'autostart-toggle');
+  label.title = 'Start this project\'s session whenever ccfleet starts, including at boot';
+  label.append(input, document.createTextNode('Start at boot'));
+  return label;
+}
+
+function renderAutostartFailure(projectName) {
+  const result = state.autostartResults[projectName];
+  if (!result || result.status !== 'failed') return null;
+  const badge = elem('span', 'badge failed', 'autostart failed');
+  badge.title = `Gave up after ${result.attempts} attempts (${result.error_code}). See the ccfleet log.`;
+  return badge;
+}
+
+async function setAutostart(projectName, input) {
+  const enabled = input.checked;
+  input.disabled = true;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectName)}/autostart`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    });
+    state.autostart = new Set(data.projects);
+    showToast(enabled ? `${projectName} will start at boot` : `${projectName} will not start at boot`);
+  } catch (err) {
+    input.checked = !enabled;
+    showToast(err.message, 'error');
+  } finally {
+    input.disabled = state.autostartError;
+  }
+}
+
 function renderSessionCard(s) {
   const header = elem('div', 'card-header');
+  const failure = renderAutostartFailure(s.project_name);
   header.append(
     elem('span', 'project-name', s.project_name),
+    ...(failure ? [failure] : []),
     elem('span', `badge ${s.status}`, s.status),
   );
 
@@ -213,7 +271,7 @@ function renderSessionCard(s) {
   killBtn.addEventListener('click', () => killSession(s));
 
   const actions = elem('div', 'card-actions');
-  actions.append(openBtn, attachBtn, envBtn, killBtn);
+  actions.append(openBtn, attachBtn, envBtn, killBtn, renderAutostartToggle(s.project_name));
 
   const card = elem('div', 'card');
   card.append(header, meta, actions);
@@ -228,10 +286,14 @@ function renderProjectRow(p) {
   startBtn.addEventListener('click', () => startSession(p, startBtn));
 
   const actions = elem('div', 'row-actions');
-  actions.append(envBtn, startBtn);
+  actions.append(renderAutostartToggle(p.name), envBtn, startBtn);
+
+  const name = elem('div', 'row-name');
+  const failure = renderAutostartFailure(p.name);
+  name.append(elem('span', 'project-name', p.name), ...(failure ? [failure] : []));
 
   const li = elem('li', 'row');
-  li.append(elem('span', 'project-name', p.name), actions);
+  li.append(name, actions);
   return li;
 }
 
