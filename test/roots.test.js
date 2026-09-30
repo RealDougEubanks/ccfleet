@@ -68,9 +68,8 @@ test('parseRootsConfig rejects bad configurations with a clear message', () => {
     [['', `${'a'.repeat(25)}=/srv/w`], /at most 24/],
     [['', 'default=/srv/w'], /cannot use the key "default"/],
     [['', 'a=/srv/a,a=/srv/b'], /lists "a" twice/],
-    [['/srv/git', 'work=/srv/git'], /overlap/],
-    [['/srv/git', 'work=/srv/git/work'], /overlap/],
-    [['', 'a=/srv,b=/srv/b'], /overlap/],
+    [['/srv/git', 'work=/srv/git'], /same folder/],
+    [['/srv/git', 'work=/srv/git/'], /same folder/],
     [['', Array.from({ length: roots.MAX_ROOTS + 1 }, (_, i) => `r${i}=/srv/r${i}`).join(',')], /At most/],
   ];
   for (const [[gitRoot, spec], message] of cases) {
@@ -80,6 +79,19 @@ test('parseRootsConfig rejects bad configurations with a clear message', () => {
       return true;
     }, `${gitRoot} | ${spec}`);
   }
+});
+
+test('parseRootsConfig allows a root inside another root', () => {
+  assert.deepEqual(parse('/srv/git', 'clients=/srv/git/clients,deep=/srv/git/x/y').map((r) => r.key), ['default', 'clients', 'deep']);
+});
+
+test('resolveProject refuses a folder that is or holds another root', () => {
+  withEnv({ GIT_ROOT: '/srv/git', CCFLEET_ROOTS: 'clients=/srv/git/clients,deep=/srv/git/x/y' }, () => {
+    assert.throws(() => roots.resolveProject(undefined, 'clients'), { code: 'PROJECT_IS_ROOT', message: /holds the root "clients"/ });
+    assert.throws(() => roots.resolveProject(undefined, 'x'), { code: 'PROJECT_IS_ROOT' });
+    assert.equal(roots.resolveProject('clients', 'api').dir, '/srv/git/clients/api');
+    assert.equal(roots.resolveProject(undefined, 'other').dir, '/srv/git/other');
+  });
 });
 
 test('parseRootsConfig allows sibling roots that share a name prefix', () => {

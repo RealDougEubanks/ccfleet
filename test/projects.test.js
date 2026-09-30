@@ -89,3 +89,16 @@ test('listAllProjects flags projects that map to the same tmux session', async (
   const conflicts = Object.fromEntries(projects.map((p) => [p.key, p.session_conflict]));
   assert.deepEqual(conflicts, { 'a.b': true, a_b: true, solo: false, 'work-api': true, 'work/api': true });
 });
+
+test('listAllProjects leaves a nested root folder out of the outer root', async (t) => {
+  const outer = await makeRoot(['api', 'clients', 'holder']);
+  await fs.mkdir(path.join(outer, 'clients', 'crm', '.git'), { recursive: true });
+  await fs.mkdir(path.join(outer, 'holder', 'inner', 'svc', '.git'), { recursive: true });
+  t.after(() => fs.rm(outer, { recursive: true, force: true }));
+  const { projects } = await listAllProjects([
+    { key: 'default', path: outer, isDefault: true },
+    { key: 'clients', path: path.join(outer, 'clients'), isDefault: false },
+    { key: 'inner', path: path.join(outer, 'holder', 'inner'), isDefault: false },
+  ]);
+  assert.deepEqual(projects.map((p) => p.key), ['api', 'clients/crm', 'inner/svc']);
+});

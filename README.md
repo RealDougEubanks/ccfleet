@@ -168,6 +168,7 @@ See [`docs/ENV_VARS.md`](docs/ENV_VARS.md) for the full reference.
 | `TTYD_URL` | no | URL of optional `ttyd` terminal |
 | `REMOTE_CONTROL_URL` | no | Override for the Open button (default `https://claude.ai/code`) |
 | `LOG_LEVEL` | no | `pino` log level (default `info`) |
+| `LOG_FILE` | no | Write the log to this file and rotate it by size (`LOG_MAX_SIZE_MB`, default 10; `LOG_MAX_FILES`, default 5). Set by the launchd and systemd installers |
 | `CCFLEET_STATE_DIR` | no | Absolute path for ccfleet's own state (the autostart list, per-project settings, and root names and defaults). Defaults to `~/Library/Application Support/ccfleet` on macOS, `~/.local/state/ccfleet` elsewhere |
 
 ## Start sessions at boot
@@ -209,7 +210,7 @@ CCFLEET_ROOTS=client-1=~/clients/one,client-2=~/clients/two,side=~/side
 - Keys are lowercase letters, digits and dashes, up to 24 characters. Sessions in a non-default root are named `<key>-<project>`, so `api` can exist under two clients. Pick keys you will keep: autostart and settings are stored under the key, and renaming it in `.env` orphans them.
 - **Root settings** on each group sets a display name ("Client 1", "Side projects") and root-level Model, Effort and Permission prompts. Settings layer `.env` → root → project, and every Default label says which layer it comes from. Display names and root defaults live in `roots.json` in the state directory; paths stay in `.env` because they decide where ccfleet may create and clone repos.
 - New repo and Clone repo ask which root to use, starting on the one the switcher shows.
-- Roots cannot overlap, and there can be at most 20. A root that is missing or unreadable (an unplugged drive, say) shows an error in its group without hiding the others.
+- A root can sit inside another, for example `CCFLEET_ROOTS=clients=~/git/clients` alongside `GIT_ROOT=~/git`; the outer root then leaves that folder out of its list. Two roots cannot point at the same folder, and there can be at most 20. A root that is missing or unreadable (an unplugged drive, say) shows an error in its group without hiding the others.
 - If two projects map to the same tmux session name, for example `work-api` in the default root and `api` in root `work`, both show **name clash** and neither can start until you rename one folder.
 - Roots organize projects; they don't isolate them. Every root shares one OS user, one Claude login and one set of git credentials. For a hard split, such as a separate Claude organization for work, run a second ccfleet under a different user account.
 - Under Docker, mount each root into the container and use the container paths in `CCFLEET_ROOTS`.
@@ -248,7 +249,7 @@ If only one or two projects need it, leave the global setting off and turn promp
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | Server exits with `Set GIT_ROOT, CCFLEET_ROOTS, or both` | No root configured | Set `GIT_ROOT` to the absolute path of your git directory |
-| Server exits naming `CCFLEET_ROOTS` | Bad key, duplicate key, relative path, or overlapping roots | Fix the entry the message names |
+| Server exits naming `CCFLEET_ROOTS` | Bad key, duplicate key, relative path, or two roots on one folder | Fix the entry the message names |
 | `/api/projects` returns empty list | No root has direct child directories with a `.git/` entry | Confirm with `ls -la $GIT_ROOT/*/.git` |
 | A project shows **name clash** | It shares a tmux session name with another project | Rename one of the folders |
 | New session fails immediately on start | `--continue` against a project with no prior history | ccfleet detects this automatically — file a bug if it happens |

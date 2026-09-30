@@ -247,6 +247,7 @@ const LOOKUP_ERRORS = {
   INVALID_PROJECT: { status: 400, message: 'invalid project name' },
   INVALID_ROOT: { status: 400, message: 'invalid root' },
   UNKNOWN_ROOT: { status: 404 },
+  PROJECT_IS_ROOT: { status: 400 },
 };
 
 // Returns true when it sent a response for a root/project lookup error.
@@ -673,7 +674,7 @@ async function clearStaleState(key) {
 }
 
 function repoError(res, err) {
-  if (err.code === 'INVALID_PROJECT' || err.code === 'INVALID_CLONE_URL' || err.code === 'INVALID_ROOT') {
+  if (['INVALID_PROJECT', 'INVALID_CLONE_URL', 'INVALID_ROOT', 'PROJECT_IS_ROOT'].includes(err.code)) {
     return res.status(400).json({ error: err.message, code: err.code });
   }
   if (err.code === 'UNKNOWN_ROOT') return res.status(404).json({ error: err.message, code: err.code });
@@ -863,7 +864,7 @@ if (require.main === module) {
         try {
           return await projectExistsOnDisk(projectForKey(key));
         } catch (err) {
-          if (err.code === 'UNKNOWN_ROOT' || err.code === 'INVALID_PROJECT') return false;
+          if (['UNKNOWN_ROOT', 'INVALID_PROJECT', 'PROJECT_IS_ROOT'].includes(err.code)) return false;
           throw err;
         }
       },

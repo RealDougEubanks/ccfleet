@@ -21,7 +21,7 @@ curl -fsS http://localhost:3001/readyz
 curl -fsS http://localhost:3001/health | jq .
 
 # 4. Tail logs
-tail -f ~/Library/Logs/ccfleet/ccfleet.log
+tail -F ~/Library/Logs/ccfleet/ccfleet.log
 ```
 
 Expected healthy responses:
@@ -38,7 +38,7 @@ Expected healthy responses:
 |----------|-------|
 | Port | `3001` (override with `PORT`) |
 | Health endpoints | `/healthz`, `/readyz`, `/health` |
-| Log location | `~/Library/Logs/ccfleet/ccfleet.log` and `~/Library/Logs/ccfleet/ccfleet-error.log` |
+| Log location | `~/Library/Logs/ccfleet/ccfleet.log` (rotated to `ccfleet.log.1` … `.5` at 10 MB when `LOG_FILE` is set, as the installers do), `ccfleet-error.log`, and `ccfleet-stdout.log` (only output from before the logger starts) |
 | Log format | JSON (`pino`), ISO timestamps |
 | Restart command | `launchctl kickstart -k system/com.ccfleet` |
 | Deployed via | macOS launchd (`launchd/com.ccfleet.plist`) **or** Docker (`docker-compose.yml`) |
@@ -95,7 +95,8 @@ npm start
 | Symptom | Root cause | Immediate fix |
 |---------|-----------|---------------|
 | Process exits at startup with `Set GIT_ROOT, CCFLEET_ROOTS, or both` | Neither variable is set | Set `GIT_ROOT` to an absolute path in `.env`, or list roots in `CCFLEET_ROOTS` |
-| Process exits at startup naming `CCFLEET_ROOTS` (bad key, duplicate, overlap, relative path) | The root list in `.env` is invalid. The log line (`config_error`) quotes the problem | Fix the entry it names. Keys are lowercase letters, digits and dashes; paths are absolute or start with `~/`; no root may sit inside another |
+| A folder that used to be a project is missing from the default root | It is now a root of its own (or holds one), so the outer root leaves it out | Expected. Its repos appear under that root's group instead |
+| Process exits at startup naming `CCFLEET_ROOTS` (bad key, duplicate key, two roots on one folder, relative path) | The root list in `.env` is invalid. The log line (`config_error`) quotes the problem | Fix the entry it names. Keys are lowercase letters, digits and dashes; paths are absolute or start with `~/`; no root may sit inside another |
 | **Reload config** shows an error about roots | The new `.env` has an invalid root list. ccfleet kept the roots it was already using (`config_reload_rejected` in the log) | Fix `.env` and press **Reload config** again |
 | A root's group says ccfleet cannot read the folder, and `/health` shows `git_root: degraded` | That root's path is missing or unreadable (unmounted drive, typo, permissions). Other roots keep working | `ls -la <path>` as the ccfleet user. `/health` names the root key under `checks.git_root.roots` |
 | A project shows **name clash** and Start session is disabled | Two projects map to the same tmux session name: `work-api` in the default root and `api` in root `work`, or `a.b` and `a_b` in one root | Rename one of the folders on disk. ccfleet refuses both rather than risk attaching one project's name to the other's session |
@@ -120,6 +121,8 @@ npm start
 | `POST /api/sessions` returns 409 | A tmux session with the sanitized name already exists | `tmux kill-session -t <name>` then retry, or use the Kill button in the UI |
 | `POST /api/sessions` succeeds but claude exits immediately | `--continue` flag against a project with no history (should not happen — ccfleet checks first); or `claude` not on the PATH inside tmux | `tmux attach -t <name>` to see the error, then check the log `session_created` event |
 | `POST /api/sessions` succeeds but the session never appears in Remote Control | Claude is blocked on the workspace-trust dialog (ccfleet should pre-trust — verify `~/.claude.json` has `projects[<path>].hasTrustDialogAccepted = true`) | `tmux attach -t <name>` to dismiss the prompt; check the log line `trust_granted` field |
+| `ccfleet.log` keeps growing and never rotates | The service was installed before `LOG_FILE` existed, so launchd or systemd still appends stdout to it | Add `LOG_FILE=<log dir>/ccfleet.log` to `.env` and restart, or re-run the installer, which also moves stdout to `ccfleet-stdout.log`. The first write rotates the old file to `ccfleet.log.1`; delete it once you no longer need it |
+| `log_rotate_failed` on stderr | ccfleet could not rename a log file (permissions, a directory in the way) | Logging continues in the current file; fix the permissions on the log directory. It retries after another `LOG_MAX_SIZE_MB` of logs |
 | Rate limit (`429`) hit | More than `RATE_LIMIT_PER_MINUTE` (default 600) requests a minute from one IP; each open dashboard tab uses about 72. Logged as `rate_limit_tripped` | Close stale tabs or raise `RATE_LIMIT_PER_MINUTE` in `.env` and restart |
 | ttyd crash-loops at boot | `tmux` server not running yet when ttyd starts | The launchd wrapper uses `tmux new-session -A -s main` which creates the server on first attach — this should self-heal |
 | `.env` save returns `422` | The project's `.env` file is larger than 64 KB | Reduce the file size or edit it directly on the host with a text editor |

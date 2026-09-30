@@ -109,6 +109,7 @@ Projects live in one or more **roots**, configured in `.env`: `GIT_ROOT` is the 
 - **Session name.** Default root: the project name with characters outside `[a-zA-Z0-9_-]` replaced by `_`, as before. Other roots: `<root>-` plus that. Session names may be up to 96 characters.
 - **Remote Control name.** Default root: `<prefix>-<origin repo>`, as before. Other roots: `<prefix>-<root>-<origin repo>`.
 - **Choosing the root in a request.** Routes under `/api/projects/:project_name/...` take `?root=<key>`; `POST /api/sessions`, `POST /api/projects` and `POST /api/projects/clone` take a `root` body field. Both default to `default`, so clients written before roots existed work unchanged. An invalid root key is 400 (`code: INVALID_ROOT`); a well-formed key that is not configured is 404 (`code: UNKNOWN_ROOT`), and so is omitting the root when there is no `GIT_ROOT`.
+- **Nesting.** A root may sit inside another. The outer root leaves out any folder that is or holds another root, and requests for that folder as a project of the outer root return 400 `PROJECT_IS_ROOT`. Two roots may not share a folder.
 - **Clashes.** If two projects map to one tmux session name (`work-api` in the default root and `api` in root `work`, or `a.b` and `a_b`), both are listed with `session_conflict: true` and `POST /api/sessions` refuses both with 409 `SESSION_NAME_CONFLICT`. Autostart records them as failed without retrying.
 
 ### `GET /api/roots`
