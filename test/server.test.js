@@ -18,6 +18,9 @@ process.env.CCFLEET_STATE_DIR = tmpStateDir;
 // Present but empty, so the developer's .env cannot add roots. Tests that
 // need a second root set it themselves.
 process.env.CCFLEET_ROOTS = '';
+// Present but empty so the developer's LOG_FILE cannot send test logs into
+// the real ccfleet log.
+process.env.LOG_FILE = '';
 // The suite makes more requests in a minute than the default limit allows.
 process.env.RATE_LIMIT_PER_MINUTE = '100000';
 delete process.env.BASIC_AUTH_USER;
@@ -224,18 +227,21 @@ test('POST /api/system/ttyd/restart without JSON content-type returns 415', asyn
   assert.equal(res.status, 415);
 });
 
-test('POST /api/system/reload with JSON content-type succeeds', async () => {
-  // reloadConfig() calls dotenv.config({ override: true }) which reads the real
-  // .env and can clobber GIT_ROOT. Restore it so subsequent tests still work.
-  const savedGitRoot = process.env.GIT_ROOT;
-  try {
-    const res = await post('/api/system/reload', {});
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.ok(Array.isArray(body.reloaded));
-  } finally {
-    process.env.GIT_ROOT = savedGitRoot;
-  }
+test('POST /api/system/reload with JSON content-type succeeds', async (t) => {
+  // Reload reads .env from the working directory; point it at an empty one so
+  // the developer's real .env cannot change GIT_ROOT or add roots mid-suite.
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-reload-ok-'));
+  await fs.writeFile(path.join(dir, '.env'), '');
+  const cwd = process.cwd();
+  process.chdir(dir);
+  t.after(async () => {
+    process.chdir(cwd);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const res = await post('/api/system/reload', {});
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray((await res.json()).reloaded));
+  assert.equal(process.env.GIT_ROOT, tmpGitRoot);
 });
 
 // ---- cache-control ----------------------------------------------------------

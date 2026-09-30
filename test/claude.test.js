@@ -271,6 +271,13 @@ test('encodeProjectPath converts dots to dashes (matches claude CLI)', () => {
   );
 });
 
+test('encodeProjectPath converts underscores and other symbols to dashes (matches claude CLI)', () => {
+  // Claude stores ~/git/acme-1234_example.edu
+  // history under -Users-<user>-git-acme-1234-example-edu.
+  assert.equal(encodeProjectPath('/Users/me/git/acme-1234_example.edu'), '-Users-me-git-acme-1234-example-edu');
+  assert.equal(encodeProjectPath('/Users/me/git/widgets-5678_example.com-wp'), '-Users-me-git-widgets-5678-example-com-wp');
+});
+
 test('hasExistingSession finds history for dotted project names', async (t) => {
   const home = await fakeHome(t);
   const projectDir = '/tmp/foo.com';
