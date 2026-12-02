@@ -72,9 +72,9 @@ test('setAutostart writes a private file in a private directory', async (t) => {
   const { mod, dir, file } = await freshAutostart(t);
   await fs.rm(dir, { recursive: true, force: true });
   await mod.setAutostart('proj', true);
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
   assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
-  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
   assert.deepEqual(saved, { version: 1, projects: ['proj'] });
 });
 
