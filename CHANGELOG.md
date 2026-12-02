@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security
+- zod 3.25 → 4.6 (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized collections; no patched 3.x release). proxy-addr 2.0.8 (GHSA-jqcg-44mw-7w3h, IP spoofing through IPv4-mapped IPv6 trust subnets). `npm audit fix` for body-parser, qs and dev-only tooling. `npm audit` reports 0 vulnerabilities.
+
 ### Added
 - **`claude_auth` check in `/health`** — runs `claude auth status` and reports the login method. Status is `ok` for a claude.ai subscription login, `degraded` for a `claude setup-token` token or API key, and `fail` when there is no readable login. Tokens and API keys cover model calls only, so sessions start but never show up in Remote Control and lose the claude.ai MCP connectors. The CLI's email and org fields are dropped before the response is built. The check can't detect an expired login. (`lib/health.js`)
 
