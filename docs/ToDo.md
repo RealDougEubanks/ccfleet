@@ -1,5 +1,23 @@
 # ToDo
 
+## Next up (in priority order)
+
+- [ ] **Focus layout** (mockup approved): "needs input" status, project search with per-root cards in place of the full project list, active sessions grouped by root with collapsible headers, one-line rows with a ⋯ menu. Needs a reliable way to tell "waiting for input" from "working": compare reading the tmux pane for Claude's prompt against a Claude Code `Notification`/`Stop` hook that reports state to ccfleet.
+- [ ] **Restart a session if it dies** — opt-in per project, meant for Start at boot sessions. Back off between restarts and mark the project failed after repeated crashes; never restart a session the user killed from the dashboard.
+- [ ] **Scheduled prompts into a running session** — send a prompt into an existing conversation on a cron-style schedule (tmux `send-keys` into the pane, or the hook channel above), so recurring agent passes need no hand-made LaunchDaemons. Skip the run if the session is busy or waiting for input.
+- [ ] **Usage per session** — cost and tokens per session, read from Claude Code's own session data under `~/.claude/projects/`.
+- [ ] **CPU, memory and disk per project** — CPU and memory by summing the process tree under each tmux pane's PID (`ps`); disk as the project folder's size, computed in the background and cached, since `du` on large repos is slow.
+- [ ] **Plan usage left in the 5-hour and weekly windows** — research first: find a supported source for the remaining allowance (what Claude Code's `/usage` reads) before building anything; do not scrape undocumented endpoints.
+- [ ] **Mobile layout pass** — test the dashboard at phone width with 20+ sessions; fix the existing topbar overflow at 400px.
+- [ ] **Rename a project** — one action that renames the folder and moves everything keyed by its path: Claude's history folder under `~/.claude/projects/` (with recorded `cwd` values rewritten and file times preserved, or `--continue` picks the wrong conversation), its `~/.claude.json` entry, ccfleet's autostart and settings keys, and the tmux session. Refuse while a session is running and back up first.
+
+## Backlog (later)
+
+- [ ] **Phone notifications** when a session needs input (Pushover, ntfy or Slack webhook).
+- [ ] **Last-activity preview** — the session's last line of output on its card.
+- [ ] **Git status per project** — branch, uncommitted changes, ahead/behind.
+- [ ] **Pinned projects** at the top of the project search.
+
 ## Authentication & Security
 
 - [ ] **Rate-limit the `/health` deep-check endpoint separately** (`server.js`)
@@ -8,8 +26,7 @@
 - [ ] **Add `requireJson` to `DELETE /api/sessions/:name`** (`server.js:252`)
   All other mutating routes use `requireJson` as a CSRF guard; DELETE is the only exception. Browsers require a CORS preflight for cross-origin DELETEs (which the server does not grant), but adding `requireJson` is consistent and closes the gap for non-browser callers.
 
-- [ ] **Per-project `CLAUDE_SKIP_PERMISSIONS` override**
-  Currently the flag is global — all sessions get `--dangerously-skip-permissions` or none do. Add a per-project opt-in (e.g. a `.ccfleet` config file in the project root) so high-trust projects can use it while others retain prompting.
+- [x] **Per-project `CLAUDE_SKIP_PERMISSIONS` override** — done as per-project and per-root Settings, stored in ccfleet's state dir rather than the repo so a cloned repo cannot turn prompts off for itself.
 
 - [ ] **Read Cf-Access-Jwt-Assertion header to populate user identity in GUI**
   After Cloudflare Access is in front of the server, the `Cf-Access-Jwt-Assertion` JWT is injected on every request. Parse it server-side (verify signature against the Cloudflare JWKS endpoint for the Access application), extract the `email` claim, and pass it through `/api/config` so the header can show `@<email>`. No client-side JWT handling — verify only on the server.
