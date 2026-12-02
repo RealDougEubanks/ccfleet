@@ -29,6 +29,8 @@
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
     <key>HOME</key>
     <string>__HOME__</string>
+    <key>LOG_FILE</key>
+    <string>__HOME__/Library/Logs/ccfleet/ccfleet.log</string>
   </dict>
 
   <key>KeepAlive</key>
@@ -37,8 +39,10 @@
   <key>RunAtLoad</key>
   <true/>
 
+  <!-- ccfleet writes and rotates ccfleet.log itself (LOG_FILE above). This
+       catches only output from before the logger starts. -->
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/ccfleet/ccfleet.log</string>
+  <string>__HOME__/Library/Logs/ccfleet/ccfleet-stdout.log</string>
 
   <key>StandardErrorPath</key>
   <string>__HOME__/Library/Logs/ccfleet/ccfleet-error.log</string>

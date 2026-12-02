@@ -120,6 +120,8 @@ cat > "$CCFLEET_PLIST" <<EOF
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
     <key>HOME</key>
     <string>$USER_HOME</string>
+    <key>LOG_FILE</key>
+    <string>$LOG_DIR/ccfleet.log</string>
   </dict>
 
   <key>KeepAlive</key>
@@ -128,8 +130,10 @@ cat > "$CCFLEET_PLIST" <<EOF
   <key>RunAtLoad</key>
   <true/>
 
+  <!-- ccfleet writes and rotates ccfleet.log itself (LOG_FILE above). This
+       catches only output from before the logger starts. -->
   <key>StandardOutPath</key>
-  <string>$LOG_DIR/ccfleet.log</string>
+  <string>$LOG_DIR/ccfleet-stdout.log</string>
 
   <key>StandardErrorPath</key>
   <string>$LOG_DIR/ccfleet-error.log</string>

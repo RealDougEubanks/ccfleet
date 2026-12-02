@@ -121,10 +121,13 @@ WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$ENV_FILE
 Environment=HOME=$USER_HOME
 Environment=PATH=$SERVICE_PATH
+# ccfleet writes and rotates ccfleet.log itself; stdout only catches output
+# from before the logger starts.
+Environment=LOG_FILE=$LOG_DIR/ccfleet.log
 ExecStart=$NODE_BIN $INSTALL_DIR/server.js
 Restart=always
 RestartSec=2
-StandardOutput=append:$LOG_DIR/ccfleet.log
+StandardOutput=append:$LOG_DIR/ccfleet-stdout.log
 StandardError=append:$LOG_DIR/ccfleet-error.log
 
 [Install]

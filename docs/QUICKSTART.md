@@ -186,7 +186,7 @@ ccfleet and ttyd run as **LaunchDaemons** — macOS system services that start a
 4. Tail the logs:
 
    ```bash
-   tail -f ~/Library/Logs/ccfleet/ccfleet.log
+   tail -F ~/Library/Logs/ccfleet/ccfleet.log
    tail -f ~/Library/Logs/ccfleet/ttyd.log
    ```
 

@@ -10,6 +10,7 @@ const {
   buildRemoteControlName,
   encodeProjectPath,
   ensureProjectTrusted,
+  globalClaudeSettings,
   hasExistingSession,
 } = require('../lib/claude');
 
@@ -104,7 +105,7 @@ test('buildClaudeCommand throws on invalid CLAUDE_EFFORT', () => {
     process.env.CLAUDE_EFFORT = 'turbo';
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-      /invalid CLAUDE_EFFORT/,
+      { code: 'INVALID_SETTINGS', message: /invalid effort/ },
     );
   } finally {
     if (prev === undefined) delete process.env.CLAUDE_EFFORT;
@@ -118,7 +119,7 @@ test('buildClaudeCommand throws on invalid CLAUDE_MODEL', () => {
     process.env.CLAUDE_MODEL = 'bad model name!';
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-      /invalid CLAUDE_MODEL/,
+      { code: 'INVALID_SETTINGS', message: /invalid model/ },
     );
   } finally {
     if (prev === undefined) delete process.env.CLAUDE_MODEL;
@@ -153,7 +154,7 @@ test('buildClaudeCommand rejects remote-control names with shell metacharacters'
   for (const name of SHELL_METACHARACTERS) {
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: name, continueExisting: false }),
-      /invalid remote-control name/,
+      { code: 'INVALID_REMOTE_CONTROL_NAME' },
       `expected rejection for ${JSON.stringify(name)}`,
     );
   }
@@ -166,7 +167,7 @@ test('buildClaudeCommand rejects CLAUDE_MODEL with shell metacharacters', () => 
       process.env.CLAUDE_MODEL = model;
       assert.throws(
         () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-        /invalid CLAUDE_MODEL/,
+        { code: 'INVALID_SETTINGS', message: /invalid model/ },
         `expected rejection for ${JSON.stringify(model)}`,
       );
     }
@@ -183,7 +184,7 @@ test('buildRemoteControlName rejects prefixes with shell metacharacters', () => 
       process.env.REMOTE_CONTROL_PREFIX = prefix;
       assert.throws(
         () => buildRemoteControlName('safeproject'),
-        /unsafe remote-control prefix/,
+        { code: 'INVALID_REMOTE_CONTROL_NAME', message: /unsafe remote-control prefix/ },
         `expected rejection for ${JSON.stringify(prefix)}`,
       );
     }
@@ -203,6 +204,62 @@ test('every token buildClaudeCommand emits is safe to join with spaces', () => {
   }
 });
 
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test('buildClaudeCommand per-project overrides win over the global env', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-sonnet-4-6', CLAUDE_EFFORT: 'medium' }, () => {
+    const args = buildClaudeCommand({
+      remoteControlName: 'MacMini-x',
+      continueExisting: false,
+      overrides: { model: 'claude-opus-5-5', effort: 'high' },
+    });
+    assert.deepEqual(args.slice(args.indexOf('--model'), args.indexOf('--model') + 4), ['--model', 'claude-opus-5-5', '--effort', 'high']);
+  });
+});
+
+test('buildClaudeCommand falls back to the env for keys the overrides leave out', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-haiku-4-5', CLAUDE_EFFORT: 'low' }, () => {
+    const args = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { effort: 'high' } });
+    assert.ok(args.includes('claude-haiku-4-5'));
+    assert.ok(args.includes('high'));
+  });
+});
+
+test('buildClaudeCommand skip_permissions override turns prompts off and on per project', () => {
+  withEnv({ CLAUDE_SKIP_PERMISSIONS: 'false' }, () => {
+    const on = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { skip_permissions: true } });
+    assert.ok(on.includes('--dangerously-skip-permissions'));
+  });
+  withEnv({ CLAUDE_SKIP_PERMISSIONS: 'true' }, () => {
+    const off = buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides: { skip_permissions: false } });
+    assert.ok(!off.includes('--dangerously-skip-permissions'));
+  });
+});
+
+test('buildClaudeCommand rejects unsafe override values', () => {
+  for (const overrides of [{ model: 'x; rm -rf ~' }, { model: 'm'.repeat(65) }, { model: 42 }, { effort: 'max' }]) {
+    assert.throws(() => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false, overrides }), JSON.stringify(overrides));
+  }
+});
+
+test('globalClaudeSettings reports the env values and defaults', () => {
+  withEnv({ CLAUDE_MODEL: 'claude-opus-5-5', CLAUDE_EFFORT: 'high', CLAUDE_SKIP_PERMISSIONS: 'true' }, () => {
+    assert.deepEqual(globalClaudeSettings(), { model: 'claude-opus-5-5', effort: 'high', skip_permissions: true });
+  });
+  assert.deepEqual(globalClaudeSettings(), { model: 'claude-sonnet-4-6', effort: 'medium', skip_permissions: false });
+});
+
 test('encodeProjectPath converts slashes to dashes', () => {
   assert.equal(encodeProjectPath('/a/b/c'), '-a-b-c');
 });
@@ -212,6 +269,13 @@ test('encodeProjectPath converts dots to dashes (matches claude CLI)', () => {
     encodeProjectPath('/Users/me/git/PropagateHosting.com'),
     '-Users-me-git-PropagateHosting-com',
   );
+});
+
+test('encodeProjectPath converts underscores and other symbols to dashes (matches claude CLI)', () => {
+  // Claude stores ~/git/acme-1234_example.edu
+  // history under -Users-<user>-git-acme-1234-example-edu.
+  assert.equal(encodeProjectPath('/Users/me/git/acme-1234_example.edu'), '-Users-me-git-acme-1234-example-edu');
+  assert.equal(encodeProjectPath('/Users/me/git/widgets-5678_example.com-wp'), '-Users-me-git-widgets-5678-example-com-wp');
 });
 
 test('hasExistingSession finds history for dotted project names', async (t) => {

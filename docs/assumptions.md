@@ -18,8 +18,8 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 
 ---
 
-- **Assumption:** Logs are emitted as JSON via `pino` to stdout; launchd captures stdout/stderr to `~/Library/Logs/ccfleet/ccfleet.log` and `ccfleet-error.log`. No separate log aggregator or rotation daemon.
-- **Why:** Single host, single user, low log volume. launchd's file redirection is sufficient for this scale. Structured JSON keeps the door open for piping to a real aggregator later without changing the application.
+- **Assumption:** Logs are emitted as JSON via `pino`. When `LOG_FILE` is set (the launchd and systemd installers set it), ccfleet writes that file itself and rotates it by size; otherwise it writes to stdout. No separate log aggregator or rotation daemon.
+- **Why:** Single host, single user. Structured JSON keeps the door open for piping to a real aggregator later. The original setup had launchd append stdout to `ccfleet.log` with nothing rotating it; on one install it reached 240 MB. `newsyslog` and `logrotate` cannot fix that cleanly, because launchd holds the file open and neither can tell it to reopen, so rotation moved into the app. It reuses pino's own file writer and its `reopen()`, adding no dependency. Writes stay synchronous, as pino's stdout already was, so a fatal line logged just before `process.exit` reaches the disk. (Updated 2026-09-30.)
 - **Recorded by:** Claude (Sonnet 4.6)
 - **Date:** 2026-05-29
 
@@ -144,3 +144,57 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** Do not add token or API-key auth for sessions. If boot-time auth fails on a host whose login is in the Keychain, fix it at the host (log in once over SSH so the CLI writes the credentials file), not with a token. `/health` exposes only `loggedIn` and `authMethod` from `claude auth status`; keep the email and org fields out of it.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-09-29
+
+- **Assumption:** Autostart runs once each time ccfleet starts. It does not watch sessions afterwards, and it keeps its list in a per-user state file outside the repo.
+- **Why:** The goal is that projects with scheduled tasks are running after a reboot. Starting once covers that, and it also covers a crash, since launchd and systemd restart ccfleet. A watchdog that restarted dead sessions would fight the Kill button and hide crash-looping sessions. The list is machine state, not configuration, so it lives in the platform's state directory (`~/Library/Application Support` on macOS, `$XDG_STATE_HOME` on Linux) where a `git pull` or a fresh clone can't touch it. Projects start one at a time because each start does a read-modify-write of `~/.claude.json` to pre-trust the project, and parallel starts would drop each other's entries. A corrupt list is never overwritten: the dashboard disables the toggles and names the error, since silently resetting it would drop sessions from the next boot.
+- **How to apply:** If a watchdog is ever wanted, make it a separate opt-in that respects an explicit Kill. Keep all writes to `autostart.json` inside `setAutostart`, which serializes them.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Per-project claude settings (model, effort, permission prompts) live in `project-settings.json` in ccfleet's state directory, not in a file inside each repo.
+- **Why:** A file in the repo would travel with it. Anyone who can get a repo cloned onto this machine could commit a setting that turns on `--dangerously-skip-permissions` for their own code. Keeping the overrides in ccfleet's state directory means only someone with dashboard access can change them. For the same reason, creating or cloning a repo clears any autostart entry or override stored under that folder name: they belonged to an earlier repo and must not be inherited by a new one. A corrupt settings file blocks session starts instead of falling back to defaults, because falling back could quietly change a project's permission mode.
+- **How to apply:** Do not add a per-repo config file that ccfleet reads for launch flags. New per-project options go through `lib/projectSettings.js` and its schema.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Dashboard clones accept only `https://`, `ssh://`, and scp-style `user@host:path` URLs, refuse HTTPS URLs with embedded credentials, and never write into a folder that already exists.
+- **Why:** git's `ext::` transport runs an arbitrary command, `file://` and local paths would let the dashboard copy any repo the ccfleet account can read, and hosts starting with `-` have been used to inject ssh options. `GIT_ALLOW_PROTOCOL=https:ssh` enforces the same list inside git. Plain `http://` is refused so code is never fetched without transport security. Tokens in URLs are refused because git stores the URL in `.git/config` and ccfleet logs it. The target folder is created with a non-recursive `mkdir` before git runs, so "already exists" is decided atomically and a race between two requests cannot land one clone on top of another. Recovering from a name clash (deleting the old folder, choosing another name) is left to the user outside the dashboard on purpose; a delete button would be the most destructive control in the app.
+- **How to apply:** If `http://` or another transport is ever needed for a LAN git server, add it to both `validateCloneUrl` and `GIT_ALLOW_PROTOCOL` and record it here. Keep the reserve-then-clone order in `startClone`.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** `POST /api/projects/clone` returns 202 and runs git in the background; the dashboard polls `GET /api/clones`. Jobs are held in memory, at most three run at once, each is limited to 30 minutes, and finished jobs are kept for 15 minutes.
+- **Why:** Cloudflare ends proxied requests after 100 seconds, so a synchronous clone of a large repo would show an error while git carried on. Background jobs report the real outcome. Memory is enough for a single-user tool; a restart mid-clone leaves a partial folder, which the runbook covers, and persisting jobs to resume them is not worth the complexity. Three concurrent clones bound disk and network use from a stray double-click or a script.
+- **How to apply:** If clones need to survive restarts, persist the job list in the state directory and remove partial folders on startup, and update the runbook entry.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-29
+
+---
+
+- **Assumption:** Projects are grouped by **roots**: `GIT_ROOT` is the `default` root and `CCFLEET_ROOTS=key=path,...` adds more. The default root keeps unprefixed session names and bare-name state keys; other roots use `<key>-<name>` sessions and `<key>/<name>` keys. Paths come only from `.env`; display names and root defaults live in `roots.json`.
+- **Why:** People split projects in different ways (clients, home and office, side projects), so root names are arbitrary labels and nothing in the code treats any name specially. Keeping `GIT_ROOT` as the default root means an existing install needs no migration: running tmux sessions keep their names and `autostart.json` and `project-settings.json` still apply. `/` cannot appear in a project name, which makes `<key>/<name>` unambiguous next to bare names. Paths decide where ccfleet may create and clone repos, so only the operator's config file sets them, never the dashboard. Nested roots are allowed (a folder of client repos inside `~/git` is a normal layout); the outer root skips any folder that is or holds another root, and `resolveProject` refuses that folder as a project, so nothing appears twice. Two roots on one folder are refused. The first version refused all nesting; that was relaxed on 2026-09-30 when it blocked `~/git/clients`. Folder browsing and drill-down were rejected: unbounded discovery is slow and widens the path-traversal surface, and a folder is not necessarily a category.
+- **How to apply:** Resolve every project through `roots.resolveProject`, which validates the root, the name, and that the folder sits directly inside the root. Do not add a dashboard control that edits root paths. Changing a root key in `.env` orphans its state entries; that is documented rather than migrated automatically, because guessing which old entries belong to which new key could move a `skip_permissions` override onto the wrong repo.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30
+
+---
+
+- **Assumption:** Two projects that map to the same tmux session name are both blocked from starting, rather than one winning.
+- **Why:** Session names are how ccfleet finds a project's session. If `work-api` in the default root and `api` in root `work` could both start, one would attach to or be reported as the other's session, and Kill would act on the wrong one. Refusing both, with a **name clash** badge, makes the user rename a folder, which is cheap and unambiguous. The same check also covers the older `a.b` / `a_b` collision within one root.
+- **How to apply:** Any new way of starting a session must go through `startProjectSession` in `server.js`, which checks for clashes.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30
+
+---
+
+- **Assumption:** The API rate limit defaults to 600 requests per client IP per minute, configurable with `RATE_LIMIT_PER_MINUTE`.
+- **Why:** The previous fixed limit of 120 was below what the dashboard itself uses: each open tab polls about six endpoints every five seconds (about 72 a minute), so two tabs, or one tab plus a phone, were rate-limited. 600 covers several tabs and still bounds a runaway script. Trips are logged as `rate_limit_tripped`.
+- **How to apply:** If a change adds an endpoint to the 5-second poll, recount the per-tab rate and revisit the default.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-09-30
