@@ -105,7 +105,7 @@ test('buildClaudeCommand throws on invalid CLAUDE_EFFORT', () => {
     process.env.CLAUDE_EFFORT = 'turbo';
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-      /invalid CLAUDE_EFFORT/,
+      { code: 'INVALID_SETTINGS', message: /invalid effort/ },
     );
   } finally {
     if (prev === undefined) delete process.env.CLAUDE_EFFORT;
@@ -119,7 +119,7 @@ test('buildClaudeCommand throws on invalid CLAUDE_MODEL', () => {
     process.env.CLAUDE_MODEL = 'bad model name!';
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-      /invalid CLAUDE_MODEL/,
+      { code: 'INVALID_SETTINGS', message: /invalid model/ },
     );
   } finally {
     if (prev === undefined) delete process.env.CLAUDE_MODEL;
@@ -154,7 +154,7 @@ test('buildClaudeCommand rejects remote-control names with shell metacharacters'
   for (const name of SHELL_METACHARACTERS) {
     assert.throws(
       () => buildClaudeCommand({ remoteControlName: name, continueExisting: false }),
-      /invalid remote-control name/,
+      { code: 'INVALID_REMOTE_CONTROL_NAME' },
       `expected rejection for ${JSON.stringify(name)}`,
     );
   }
@@ -167,7 +167,7 @@ test('buildClaudeCommand rejects CLAUDE_MODEL with shell metacharacters', () => 
       process.env.CLAUDE_MODEL = model;
       assert.throws(
         () => buildClaudeCommand({ remoteControlName: 'MacMini-x', continueExisting: false }),
-        /invalid CLAUDE_MODEL/,
+        { code: 'INVALID_SETTINGS', message: /invalid model/ },
         `expected rejection for ${JSON.stringify(model)}`,
       );
     }
@@ -184,7 +184,7 @@ test('buildRemoteControlName rejects prefixes with shell metacharacters', () => 
       process.env.REMOTE_CONTROL_PREFIX = prefix;
       assert.throws(
         () => buildRemoteControlName('safeproject'),
-        /unsafe remote-control prefix/,
+        { code: 'INVALID_REMOTE_CONTROL_NAME', message: /unsafe remote-control prefix/ },
         `expected rejection for ${JSON.stringify(prefix)}`,
       );
     }

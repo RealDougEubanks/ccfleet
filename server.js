@@ -25,7 +25,7 @@ const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
 const rootSettings = require('./lib/rootSettings');
 const {
-  DEFAULT_ROOT_KEY, displayPath, getRoot, getRoots, isValidRootKey, parseProjectKey, projectKey, resolveProject,
+  DEFAULT_ROOT_KEY, displayPath, getRoot, getRoots, isValidRootKey, parseProjectKey, parseRootsConfig, projectKey, resolveProject,
 } = require('./lib/roots');
 const { codedError } = require('./lib/stateDir');
 const repos = require('./lib/repos');
@@ -65,23 +65,22 @@ process.on('uncaughtException', (err) => {
 // ---- mutable config — updated by POST /api/system/reload ----
 
 const RELOADABLE_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS', 'TTYD_URL', 'REMOTE_CONTROL_URL', 'LOG_LEVEL'];
-const ROOT_ENV_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS'];
 
 // A bad root config in .env is rejected and the running roots are kept, so a
 // typo cannot take every project off the dashboard.
 function reloadConfig() {
-  const before = Object.fromEntries(ROOT_ENV_KEYS.map((k) => [k, process.env[k]]));
-  require('dotenv').config({ override: true });
+  // Parse into a scratch object and validate before touching process.env, so
+  // a rejected reload changes nothing.
+  const { parsed = {}, error } = require('dotenv').config({ processEnv: {}, override: true });
+  if (error && error.code !== 'ENOENT') throw error;
+  const next = { ...process.env, ...parsed };
   try {
-    getRoots();
+    parseRootsConfig({ gitRoot: next.GIT_ROOT || '', rootsSpec: next.CCFLEET_ROOTS || '' });
   } catch (err) {
-    for (const [k, v] of Object.entries(before)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    logger.error({ event: 'config_reload_rejected', code: err.code, err: err.message }, 'config reload rejected — keeping the current roots');
+    logger.error({ event: 'config_reload_rejected', code: err.code, err: err.message }, 'config reload rejected — nothing was changed');
     throw err;
   }
+  Object.assign(process.env, parsed);
   logger.level = process.env.LOG_LEVEL || 'info';
   const updated = RELOADABLE_KEYS.filter((k) => process.env[k] !== undefined);
   logger.info({ event: 'config_reload', updated }, 'config reloaded');
@@ -236,6 +235,9 @@ const STATE_FILE_ERRORS = new Set([
   'INVALID_STATE_DIR',
 ]);
 
+// A session can't launch with these until the operator fixes the config.
+const LAUNCH_CONFIG_ERRORS = new Set(['INVALID_SETTINGS', 'INVALID_REMOTE_CONTROL_NAME']);
+
 function stateFileError(res, err) {
   logger.error({ event: 'state_file_error', code: err.code, err: err.message }, 'ccfleet state file unavailable');
   return res.status(500).json({ error: 'a ccfleet state file is unreadable or invalid — see the ccfleet log', code: err.code });
@@ -293,15 +295,27 @@ function projectExistsOnDisk(project) {
   return projectExists(project.root.path, project.name);
 }
 
-// Refuses a project whose tmux session name is shared with another project,
-// so starting one can never attach to or replace the other's session.
-async function startProjectSession(project) {
+// Refuses a project whose tmux session name another listed project also maps
+// to, so starting or reloading one can never act on the other's session. The
+// project itself need not be listed (a folder without .git, or one about to
+// be created).
+async function assertNoSessionClash(project) {
   const { projects } = await listAllProjects(getRoots());
-  const entry = projects.find((p) => p.key === project.key);
-  if (entry && entry.session_conflict) {
-    throw codedError('SESSION_NAME_CONFLICT', `another project also maps to tmux session "${project.sessionName}"; rename one of the folders`);
+  const other = projects.find((p) => p.key !== project.key && p.session_name === project.sessionName);
+  if (other) {
+    throw codedError('SESSION_NAME_CONFLICT', `"${other.key}" also maps to tmux session "${project.sessionName}"; rename one of the folders`);
   }
+}
+
+async function startProjectSession(project) {
+  await assertNoSessionClash(project);
   return tmux.createSession(project);
+}
+
+// Checks a new repo name before any folder is made: it must not be, or hold,
+// another root's folder, and its session name must be free.
+async function assertCanCreate(rootKey, name) {
+  await assertNoSessionClash(resolveProject(rootKey, name));
 }
 
 // ---- API routes ----
@@ -439,6 +453,7 @@ app.post('/api/sessions', async (req, res, next) => {
         return res.status(409).json({ error: 'session already exists' });
       }
       if (err.code === 'SESSION_NAME_CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
+      if (LAUNCH_CONFIG_ERRORS.has(err.code)) return res.status(422).json({ error: err.message, code: err.code });
       if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
       throw err;
     }
@@ -590,12 +605,15 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
     if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
+    await assertNoSessionClash(project);
     await tmux.reloadSession(project);
     logger.info({ event: 'session_reloaded', project: project.name, root: project.root.key }, 'session reloaded to apply updated env');
     res.json({ ok: true });
   } catch (err) {
     if (sendLookupError(res, err)) return;
     if (err.code === 'SESSION_NOT_FOUND') return res.status(404).json({ error: 'no active session for this project' });
+    if (err.code === 'SESSION_NAME_CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
+    if (LAUNCH_CONFIG_ERRORS.has(err.code)) return res.status(422).json({ error: err.message, code: err.code });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
   }
@@ -688,7 +706,7 @@ function repoError(res, err) {
     return res.status(400).json({ error: err.message, code: err.code });
   }
   if (err.code === 'UNKNOWN_ROOT') return res.status(404).json({ error: err.message, code: err.code });
-  if (err.code === 'PROJECT_EXISTS') return res.status(409).json({ error: err.message, code: err.code });
+  if (['PROJECT_EXISTS', 'SESSION_NAME_CONFLICT'].includes(err.code)) return res.status(409).json({ error: err.message, code: err.code });
   if (err.code === 'CLONE_LIMIT') return res.status(429).json({ error: err.message, code: err.code });
   if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
   return null;
@@ -703,6 +721,7 @@ app.post('/api/projects', requireJson, async (req, res, next) => {
     const { name } = parsed.data;
     const root = rootOrThrow(parsed.data.root);
     const key = projectKey(root.key, name);
+    await assertCanCreate(root.key, name);
     const target = await repos.reserveProjectDir(root.path, name);
     try {
       await clearStaleState(key);
@@ -732,6 +751,7 @@ app.post('/api/projects/clone', requireJson, async (req, res, next) => {
       url: parsed.data.url,
       name: parsed.data.name || undefined,
       logger,
+      checkName: (name) => assertCanCreate(root.key, name),
       prepare: clearStaleState,
     });
     res.status(202).json(job);
@@ -802,7 +822,17 @@ app.get('/api/system/resources', async (_req, res, next) => {
     const cores = os.cpus().length;
     const load1 = os.loadavg()[0];
 
-    const statfs = await fs.statfs(getRoots()[0].path);
+    // First readable root, so one unmounted root doesn't blank the panel.
+    let statfs = null;
+    for (const r of getRoots()) {
+      try {
+        statfs = await fs.statfs(r.path);
+        break;
+      } catch (err) {
+        logger.debug({ event: 'statfs_failed', root: r.key, code: err.code }, 'root not readable for disk stats');
+      }
+    }
+    if (!statfs) return res.status(503).json({ error: 'no root is readable for disk stats' });
     const diskTotal = statfs.blocks * statfs.bsize;
     const diskUsed = (statfs.blocks - statfs.bavail) * statfs.bsize;
 

@@ -14,6 +14,7 @@
 
 ## Backlog (later)
 
+- [ ] **Remote Control names across roots** — a non-default root's sessions are named `<prefix>-<root>-<origin>`, which can equal a default-root project whose origin is literally `<root>-<origin>`. Rare, but both sessions then show the same name in the Claude apps. Fix by including the root for every root or using a separator origins can't contain; either renames existing sessions in the apps, so ship it with a release note.
 - [ ] **Phone notifications** when a session needs input (Pushover, ntfy or Slack webhook).
 - [ ] **Last-activity preview** — the session's last line of output on its card.
 - [ ] **Git status per project** — branch, uncommitted changes, ahead/behind.

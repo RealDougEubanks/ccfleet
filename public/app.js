@@ -290,7 +290,11 @@ async function refreshSettings() {
 async function refreshClones() {
   try {
     state.clones = (await api('/api/clones')).clones || [];
-  } catch {
+    state.clonesError = false;
+  } catch (err) {
+    // Surface once, not on every 5s poll.
+    if (!state.clonesError) showToast(`clones: ${err.message}`, 'error');
+    state.clonesError = true;
     return;
   }
   for (const c of state.clones) {

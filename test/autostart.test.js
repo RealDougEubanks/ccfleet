@@ -239,17 +239,19 @@ test('runAutostart gives up after the retry schedule and records the error code'
 });
 
 test('runAutostart does not retry errors that waiting cannot fix', async (t) => {
-  const { mod } = await freshAutostart(t);
-  await mod.setAutostart('work/api', true);
-  const waits = [];
-  const run = await mod.runAutostart(deps({
-    sleep: async (ms) => { waits.push(ms); },
-    createSession: async () => { throw codedError('SESSION_NAME_CONFLICT'); },
-  }));
-  assert.equal(run.results['work/api'].status, 'failed');
-  assert.equal(run.results['work/api'].attempts, 1);
-  assert.equal(run.results['work/api'].error_code, 'SESSION_NAME_CONFLICT');
-  assert.deepEqual(waits, []);
+  for (const code of ['SESSION_NAME_CONFLICT', 'INVALID_SETTINGS', 'INVALID_REMOTE_CONTROL_NAME', 'SETTINGS_FILE_INVALID', 'ROOTS_FILE_INVALID']) {
+    const { mod } = await freshAutostart(t);
+    await mod.setAutostart('work/api', true);
+    const waits = [];
+    const run = await mod.runAutostart(deps({
+      sleep: async (ms) => { waits.push(ms); },
+      createSession: async () => { throw codedError(code); },
+    }));
+    assert.equal(run.results['work/api'].status, 'failed', code);
+    assert.equal(run.results['work/api'].attempts, 1, code);
+    assert.equal(run.results['work/api'].error_code, code);
+    assert.deepEqual(waits, [], code);
+  }
 });
 
 test('runAutostart resolves and records the error when the list is invalid', async (t) => {

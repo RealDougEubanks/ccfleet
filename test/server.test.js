@@ -904,6 +904,68 @@ test('POST /api/system/reload rejects a bad root config and keeps the current ro
   assert.deepEqual(roots.map((r) => r.key), ['default']);
 });
 
+test('POST /api/system/reload that is rejected changes no other setting', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-reload-partial-'));
+  await fs.writeFile(path.join(dir, '.env'), 'CCFLEET_ROOTS=Bad Key=/srv/x\nCLAUDE_SKIP_PERMISSIONS=true\nTTYD_URL=https://changed.example\n');
+  const cwd = process.cwd();
+  const saved = { skip: process.env.CLAUDE_SKIP_PERMISSIONS, ttyd: process.env.TTYD_URL };
+  process.chdir(dir);
+  t.after(async () => {
+    process.chdir(cwd);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  assert.equal((await post('/api/system/reload', {})).status, 422);
+  assert.equal(process.env.CLAUDE_SKIP_PERMISSIONS, saved.skip);
+  assert.equal(process.env.TTYD_URL, saved.ttyd);
+});
+
+test('POST /api/sessions refuses a non-git folder whose session name clashes', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'api', '.git'), { recursive: true });
+  await fs.mkdir(path.join(tmpGitRoot, 'side-api'));
+  t.after(() => fs.rm(path.join(tmpGitRoot, 'side-api'), { recursive: true, force: true }));
+  const res = await post('/api/sessions', { project_name: 'side-api' });
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.equal(body.code, 'SESSION_NAME_CONFLICT');
+  assert.match(body.error, /side\/api/);
+});
+
+test('POST /api/projects/:name/sessions/reload refuses a project whose session name clashes', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'api', '.git'), { recursive: true });
+  await fs.mkdir(path.join(tmpGitRoot, 'side-api', '.git'), { recursive: true });
+  t.after(() => fs.rm(path.join(tmpGitRoot, 'side-api'), { recursive: true, force: true }));
+  const res = await post('/api/projects/side-api/sessions/reload', {});
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'SESSION_NAME_CONFLICT');
+});
+
+test('POST /api/projects and clone refuse a name that would clash or that belongs to a nested root', async (t) => {
+  const side = await withSideRoot(t);
+  await fs.mkdir(path.join(side, 'api', '.git'), { recursive: true });
+  const nested = path.join(tmpGitRoot, 'clients');
+  process.env.CCFLEET_ROOTS = `side=${side},clients=${nested}`;
+  for (const [url, body] of [
+    ['/api/projects', { name: 'side-api' }],
+    ['/api/projects/clone', { url: 'https://example.com/o/r.git', name: 'side-api' }],
+  ]) {
+    const res = await post(url, body);
+    assert.equal(res.status, 409, url);
+    assert.equal((await res.json()).code, 'SESSION_NAME_CONFLICT');
+  }
+  for (const [url, body] of [
+    ['/api/projects', { name: 'clients' }],
+    ['/api/projects/clone', { url: 'https://example.com/o/r.git', name: 'clients' }],
+  ]) {
+    const res = await post(url, body);
+    assert.equal(res.status, 400, url);
+    assert.equal((await res.json()).code, 'PROJECT_IS_ROOT');
+  }
+  await assert.rejects(fs.access(path.join(tmpGitRoot, 'side-api')));
+  await assert.rejects(fs.access(nested));
+});
+
 // ---- system resources -------------------------------------------------------
 
 test('GET /api/system/resources returns cpu, mem, disk with pct fields', async () => {
@@ -918,4 +980,18 @@ test('GET /api/system/resources returns cpu, mem, disk with pct fields', async (
   assert.ok(typeof body.cpu.cores === 'number' && body.cpu.cores > 0);
   assert.ok(typeof body.mem.total === 'number' && body.mem.total > 0);
   assert.ok(typeof body.disk.total === 'number' && body.disk.total > 0);
+});
+
+test('GET /api/system/resources uses the next root when the first is unreadable', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-srv-disk-'));
+  process.env.GIT_ROOT = '/nonexistent/ccfleet-unmounted';
+  process.env.CCFLEET_ROOTS = `side=${dir}`;
+  t.after(async () => {
+    process.env.GIT_ROOT = tmpGitRoot;
+    process.env.CCFLEET_ROOTS = '';
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const res = await get('/api/system/resources');
+  assert.equal(res.status, 200);
+  assert.ok((await res.json()).disk.total > 0);
 });
