@@ -513,6 +513,11 @@ app.get('/api/projects/:project_name/env', async (req, res, next) => {
     if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
+    // resolveProject already confines the folder to its root; repeated here
+    // inline so the check sits next to the file access it protects.
+    if (!path.resolve(project.dir).startsWith(path.resolve(project.root.path) + path.sep)) {
+      return res.status(400).json({ error: 'invalid project name' });
+    }
     const envPath = path.join(project.dir, '.env');
     try {
       // Use a single file handle so stat and read operate on the same inode,
@@ -543,6 +548,11 @@ app.put('/api/projects/:project_name/env', requireJson, async (req, res, next) =
     const project = projectFromParams(req);
     if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
+    }
+    // resolveProject already confines the folder to its root; repeated here
+    // inline so the check sits next to the file access it protects.
+    if (!path.resolve(project.dir).startsWith(path.resolve(project.root.path) + path.sep)) {
+      return res.status(400).json({ error: 'invalid project name' });
     }
     const parsed = updateEnvSchema.safeParse(req.body);
     if (!parsed.success) {
