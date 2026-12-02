@@ -77,9 +77,10 @@ function reloadConfig() {
   try {
     parseRootsConfig({ gitRoot: next.GIT_ROOT || '', rootsSpec: next.CCFLEET_ROOTS || '' });
   } catch (err) {
-    // The message quotes .env values, so only the code is logged; the
-    // dashboard shows the message from the 422 response.
-    logger.error({ event: 'config_reload_rejected', code: err.code }, 'config reload rejected — nothing was changed');
+    // parseRootsConfig only throws ROOTS_CONFIG_INVALID. Its message quotes
+    // .env values, so nothing from the error is logged; the dashboard shows
+    // the message from the 422 response.
+    logger.error({ event: 'config_reload_rejected', code: 'ROOTS_CONFIG_INVALID' }, 'config reload rejected — nothing was changed');
     throw err;
   }
   Object.assign(process.env, parsed);
