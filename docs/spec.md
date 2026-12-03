@@ -394,6 +394,23 @@ Everything the project detail page shows, for one project (`?root=` as for other
 - `resources.process` sums CPU and resident memory over the pane's process tree (`ps`); `null` without a running session. `resources.disk` is `du -sk` of the folder, run in the background at most every 10 minutes; `bytes` is `null` until the first run finishes.
 - Each part fails on its own and comes back `null` (or empty), logged at debug level with no content.
 
+### `POST /api/projects/:project_name/rename`
+
+Renames a project folder within its root (`?root=` as usual). Body: `{ "new_name": "app2", "update_claude_name": true }`.
+
+The steps, in order:
+1. Back up `~/.claude.json` and every transcript into `<state dir>/rename-backups/<time>-<name>/` (APFS clones where possible). The last 10 backups are kept.
+2. Rename the folder.
+3. Move Claude's history folder (`~/.claude/projects/<encoded path>`) and rewrite each transcript line's `cwd` from the old path to the new one, keeping file times so `claude --continue` still picks the newest conversation.
+4. Move the project's entry in `~/.claude.json`.
+5. Move Start at boot, settings and scheduled prompts to the new key.
+
+If step 2, 3 or 4 fails, the earlier steps are undone and the response is 500 with the backup location. With `update_claude_name` (default true) and a git origin whose repo name differs from both names, the new name is saved as the project's Remote Control name. Without an origin, the Remote Control name already follows the folder.
+
+Refused with 409 while a session is running for the old or new name, while either name is being cloned or renamed, when the new folder or its Claude history already exists, or when the new name's tmux session would clash with another project. 400 for an invalid or unchanged name, 404 for a missing project.
+
+**Response:** `{ "project_name", "root", "key", "remote_control_name", "backup_dir", "history_moved", "transcripts_updated", "claude_json_updated", "ccfleet_state_moved" }`
+
 ### Scheduled prompts
 
 Prompts typed into a project's running session on a cron schedule. Stored in `schedules.json` in the state directory (mode `0600`), at most 100.
@@ -484,7 +501,7 @@ Single-page app. Three sections, top to bottom:
 ### Start a Session
 - A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).
 - With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root settings** button. With one root, the projects are listed directly.
-- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings** and **Start at boot**
+- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings**, **Rename** and **Start at boot**. The detail page also has **Rename** when no session is running. The Rename dialog takes the new name and **Use the new name in Claude**, then opens the renamed project's page.
 - Tapping "Start session" calls `POST /api/sessions`, then moves the project to the Active Sessions section
 - The **Start at boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.

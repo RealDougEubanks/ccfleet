@@ -118,6 +118,12 @@ const TOOLS = [
     run: (client, { name: n, root: r, ...settings }) => client.put(projectPath({ name: n, root: r }, 'settings'), settings),
   },
   {
+    name: 'rename_project',
+    description: 'Rename a project folder within its root. Moves Claude\'s history (so --continue still works), the ~/.claude.json entry, Start at boot, settings and schedules, with a backup. The session must not be running. By default the Remote Control name follows the new name.',
+    schema: z.object({ name, root, new_name: z.string().min(1).max(64), update_claude_name: z.boolean().optional(), confirm }).strict(),
+    run: (client, args) => client.post(projectPath(args, 'rename'), { new_name: args.new_name, update_claude_name: args.update_claude_name }),
+  },
+  {
     name: 'list_schedules',
     description: 'List scheduled prompts, for one project or all.',
     schema: z.object({ name: name.optional(), root }).strict(),

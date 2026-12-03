@@ -226,3 +226,10 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** The bridge has the same reach and the same validation as the dashboard, and adds no new listener or auth scheme on the host that runs sessions. A remote endpoint usable from claude.ai would be called from Anthropic's servers and would need to be reachable from the internet with its own tokens. The bridge implements only the part of MCP it needs (initialize, ping, tools/list, tools/call over newline-delimited JSON-RPC) instead of adding the SDK and its dependencies. Tools that stop work or delete data require `confirm: true`, and descriptions tell Claude to ask the user first. Credentials live in the MCP client's config env. The bridge never logs arguments, headers or responses, and it refuses header names and values that could inject extra headers.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-03
+
+---
+
+- **Assumption:** Renaming a project writes to Claude Code's own files: it moves the history folder, rewrites `cwd` in transcripts, and moves the `~/.claude.json` entry.
+- **Why:** Claude finds a project's conversations by its path. Without these changes a renamed project loses `--continue` and its trust entry, which the user asked rename to keep. Only lines whose `cwd` is exactly the old path or under it change, and file modification times are restored because `--continue` picks the newest transcript. Everything touched is copied first (APFS clones, so cheap), and the last 10 backups are kept. Other Claude processes may write `~/.claude.json` at the same moment; the read-modify-write is kept short and the file is replaced atomically, which is how Claude itself writes it, but a write landing in that window could be lost. Rename is refused while the project's session runs, and session starts for the project are blocked for its duration. Verified end to end: a conversation started before a rename was resumed with `claude -p --continue` afterwards.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03

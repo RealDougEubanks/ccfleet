@@ -1069,3 +1069,65 @@ test('scheduled prompt routes create, list, update, run and delete', async () =>
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+// ---- rename ----------------------------------------------------------------------
+
+test('POST /api/projects/:name/rename renames the folder and moves ccfleet state', async () => {
+  // Point Claude's home at a temp dir so the test never touches the real ~/.claude.
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'ccfleet-home-'));
+  const realHome = process.env.HOME;
+  process.env.HOME = fakeHome;
+  const oldDir = path.join(tmpGitRoot, 'renme');
+  await fs.mkdir(path.join(oldDir, '.git'), { recursive: true });
+  try {
+    assert.equal((await post('/api/projects/renme/rename', { new_name: '../x' })).status, 400);
+    assert.equal((await post('/api/projects/renme/rename', { new_name: 'renme' })).status, 400);
+    assert.equal((await post('/api/projects/renme/rename', { name: 'x' })).status, 400);
+    assert.equal((await post('/api/projects/ghost/rename', { new_name: 'ghost2' })).status, 404);
+    await fs.mkdir(path.join(tmpGitRoot, 'taken'));
+    assert.equal((await post('/api/projects/renme/rename', { new_name: 'taken' })).status, 409);
+
+    await put('/api/projects/renme/autostart', { enabled: true });
+    await put('/api/projects/renme/settings', { model: null, effort: 'high', skip_permissions: null });
+    await post('/api/projects/renme/schedules', { cron: '0 9 * * *', prompt: 'hi' });
+
+    const res = await post('/api/projects/renme/rename', { new_name: 'renamed' });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.key, 'renamed');
+    assert.equal(body.ccfleet_state_moved, true);
+    assert.equal(body.remote_control_name, 'TestHost-renamed');
+    await fs.stat(path.join(tmpGitRoot, 'renamed', '.git'));
+    const auto = await (await get('/api/autostart')).json();
+    assert.ok(auto.projects.includes('renamed') && !auto.projects.includes('renme'));
+    const settings = await (await get('/api/settings')).json();
+    assert.deepEqual(settings.projects.renamed, { effort: 'high' });
+    assert.equal(settings.projects.renme, undefined);
+    assert.equal((await (await get('/api/projects/renamed/schedules')).json()).schedules.length, 1);
+  } finally {
+    process.env.HOME = realHome;
+    await put('/api/projects/renamed/autostart', { enabled: false });
+    await put('/api/projects/renamed/settings', { model: null, effort: null, skip_permissions: null, remote_control_name: null });
+    const left = await (await get('/api/projects/renamed/schedules')).json();
+    for (const s of left.schedules || []) await del(`/api/projects/renamed/schedules/${s.id}`);
+    await fs.rm(path.join(tmpGitRoot, 'renamed'), { recursive: true, force: true });
+    await fs.rm(path.join(tmpGitRoot, 'taken'), { recursive: true, force: true });
+    await fs.rm(oldDir, { recursive: true, force: true });
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('project settings accept a Remote Control name and keep it when older clients omit it', async () => {
+  const dir = path.join(tmpGitRoot, 'rcname');
+  await fs.mkdir(path.join(dir, '.git'), { recursive: true });
+  try {
+    let res = await put('/api/projects/rcname/settings', { model: null, effort: null, skip_permissions: null, remote_control_name: 'my-app' });
+    assert.equal(res.status, 200);
+    res = await put('/api/projects/rcname/settings', { model: null, effort: 'low', skip_permissions: null });
+    assert.deepEqual((await res.json()).overrides, { effort: 'low', remote_control_name: 'my-app' });
+    assert.equal((await put('/api/projects/rcname/settings', { model: null, effort: null, skip_permissions: null, remote_control_name: 'bad name' })).status, 400);
+  } finally {
+    await put('/api/projects/rcname/settings', { model: null, effort: null, skip_permissions: null, remote_control_name: null });
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
