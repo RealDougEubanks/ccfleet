@@ -96,7 +96,7 @@ function reloadConfig() {
     parsePeersConfig(next.CCFLEET_PEERS || '', next.CCFLEET_PEER_HEADERS || '');
   } catch (err) {
     // The message can quote header values, so only the code is logged.
-    logger.error({ event: 'config_reload_rejected', code: err.code }, 'config reload rejected — nothing was changed');
+    logger.error({ event: 'config_reload_rejected', code: 'PEERS_INVALID' }, 'config reload rejected — nothing was changed');
     err.code = 'ROOTS_CONFIG_INVALID';
     throw err;
   }
@@ -813,7 +813,7 @@ function currentPeers() {
     try {
       peersMemo = { raw, peers: parsePeersConfig(process.env.CCFLEET_PEERS || '', process.env.CCFLEET_PEER_HEADERS || ''), error: null };
     } catch (err) {
-      logger.error({ event: 'peers_config_invalid', code: err.code }, 'CCFLEET_PEERS or CCFLEET_PEER_HEADERS is invalid; no peers shown');
+      logger.error({ event: 'peers_config_invalid', code: 'PEERS_INVALID' }, 'CCFLEET_PEERS or CCFLEET_PEER_HEADERS is invalid; no peers shown');
       peersMemo = { raw, peers: [], error: err.message };
     }
   }
