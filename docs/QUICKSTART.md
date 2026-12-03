@@ -226,19 +226,19 @@ ccfleet and ttyd run as **LaunchDaemons** — macOS system services that start a
    |---------|----------|
    | Header | ccfleet logo on the left, CPU/RAM/Disk stats, **refresh** button |
    | Active sessions | Empty state message ("No active sessions.") |
-   | Available projects | One row per git repo under `GIT_ROOT`, each with a **.env** and **Start session** button |
+   | Start a session | A search box, then one row per git repo under `GIT_ROOT`, each with **Start session** and a ⋯ menu |
 
 5. Tap **Start session** on any project. Within ~5 seconds:
 
-   - The project should disappear from Available projects.
-   - A card should appear under Active sessions with a green `active` badge and the elapsed start time.
-   - The card has **Open**, **Attach**, **.env**, and **Kill** buttons.
+   - The project should disappear from Start a session.
+   - A row should appear under Active sessions with an `idle` badge (or `working` while claude starts up).
+   - The row has **Open** and a ⋯ menu with Attach terminal, Edit .env, Settings, Start at boot and Kill session.
 
-6. Tap **.env** on any card or row to open the `.env` editor. Edit the content and tap **Save** to write it to `<GIT_ROOT>/<project>/.env`. If the project has an active session, a **Save & reload** button also appears — tapping it saves the file and restarts the `claude` process with `--continue` so the new values take effect without losing conversation history.
+6. Choose **Edit .env** from any ⋯ menu to open the `.env` editor. Edit the content and tap **Save** to write it to `<GIT_ROOT>/<project>/.env`. If the project has an active session, a **Save & reload** button also appears — tapping it saves the file and restarts the `claude` process with `--continue` so the new values take effect without losing conversation history.
 
-7. Tap **Open** on an active session card. A new tab should open at `https://claude.ai/code`.
+7. Tap **Open** on an active session row. A new tab should open at `https://claude.ai/code`.
 
-8. Tap **Kill** on the card. Confirm in the dialog. The card should disappear and the project should return to Available projects.
+8. Choose **Kill session** from the row's ⋯ menu. Confirm in the dialog. The row should disappear and the project should return to Start a session.
 
 ## Step 5 — Optional: in-browser terminal (`ttyd`)
 
@@ -262,7 +262,7 @@ ttyd is managed automatically by the LaunchDaemon installed in Step 3. If you sk
    sudo bash scripts/install-launchd.sh
    ```
 
-4. Reload the dashboard. The **Attach** button on each session card should now be enabled.
+4. Reload the dashboard. Each session's ⋯ menu should now include **Attach terminal**.
 
 ## End-to-end pass criteria
 

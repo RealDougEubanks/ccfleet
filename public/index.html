@@ -24,21 +24,29 @@
       <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
 
       <section aria-labelledby="active-heading">
-        <h2 id="active-heading">Active sessions</h2>
-        <div id="active-sessions" class="cards" aria-live="polite"></div>
+        <div class="section-head">
+          <h2 id="active-heading">Active sessions</h2>
+          <div id="status-filter" class="pill-group" role="group" aria-label="Filter by status" hidden></div>
+        </div>
+        <p id="needs-banner" class="needs-banner" role="status" hidden></p>
+        <div id="active-sessions"></div>
         <p id="active-empty" class="empty" hidden>No active sessions.</p>
       </section>
 
-      <section aria-labelledby="available-heading">
+      <section aria-labelledby="start-heading">
         <div class="section-head">
-          <h2 id="available-heading">Available projects</h2>
+          <h2 id="start-heading">Start a session</h2>
           <div class="section-actions">
             <button id="btn-new-repo" type="button">New repo</button>
             <button id="btn-clone-repo" type="button">Clone repo</button>
           </div>
         </div>
-        <div id="available-projects"></div>
-        <p id="available-empty" class="empty" hidden></p>
+        <label class="search" for="project-search">
+          <span class="visually-hidden">Find a project</span>
+          <input id="project-search" type="search" maxlength="100" placeholder="Find a project to start…" autocomplete="off" spellcheck="false" />
+        </label>
+        <div id="start-projects"></div>
+        <p id="start-empty" class="empty" hidden></p>
       </section>
 
       <section aria-labelledby="system-heading">

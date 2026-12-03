@@ -2,6 +2,7 @@
 
 const POLL_MS = 5000;
 const ROOT_FILTER_STORAGE_KEY = 'ccfleet.rootFilter';
+const COLLAPSED_STORAGE_KEY = 'ccfleet.collapsedRoots';
 
 const state = {
   config: { remote_control_url: '', ttyd_url: '' },
@@ -16,6 +17,12 @@ const state = {
   autostartError: false,
   settings: {},
   clones: [],
+  statusFilter: 'all',
+  collapsed: new Set(),
+  openRoot: null,
+  openMenu: null,
+  renderPending: false,
+  query: '',
 };
 
 // Last status this browser saw per clone, so a toast fires once per change
@@ -28,8 +35,11 @@ const el = {
   rootSwitcher: $('root-switcher'),
   active: $('active-sessions'),
   activeEmpty: $('active-empty'),
-  available: $('available-projects'),
-  availableEmpty: $('available-empty'),
+  statusFilter: $('status-filter'),
+  needsBanner: $('needs-banner'),
+  start: $('start-projects'),
+  startEmpty: $('start-empty'),
+  projectSearch: $('project-search'),
   refresh: $('refresh'),
   toast: $('toast'),
   confirm: $('confirm-dialog'),
@@ -105,17 +115,6 @@ function elem(tag, className, text) {
   return node;
 }
 
-function timeSince(iso) {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return 'unknown';
-  const diff = Math.max(0, Date.now() - then);
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
 
 function showToast(msg, kind) {
   el.toast.textContent = msg;
@@ -157,6 +156,24 @@ function saveRootFilter(value) {
     localStorage.setItem(ROOT_FILTER_STORAGE_KEY, value);
   } catch {
     // Private windows can refuse storage; the filter just won't be remembered.
+  }
+}
+
+// Root keys only, so a stale or edited value can't inject anything.
+function loadCollapsed() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((k) => typeof k === 'string' && /^[a-z0-9][a-z0-9-]{0,23}$/.test(k)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsed() {
+  try {
+    localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...state.collapsed]));
+  } catch {
+    // Private windows can refuse storage; the groups just won't stay collapsed.
   }
 }
 
@@ -329,39 +346,77 @@ async function refresh() {
 
 // ---- rendering ----
 
+const STATUS_ORDER = { needs: 0, working: 1, idle: 2, exited: 3, unknown: 4 };
+const STATUS_LABEL = { needs: 'needs input', working: 'working', idle: 'idle', exited: 'exited', unknown: 'unknown' };
+const STATUS_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'needs', label: 'Needs input' },
+  { key: 'working', label: 'Working' },
+  { key: 'idle', label: 'Idle' },
+];
+const MAX_SEARCH_RESULTS = 50;
+
+// Project names are often one long token (client-1234_site.org-upgrade), so
+// offer line breaks after _ . - instead of breaking mid-word.
+function projectNameNode(name) {
+  const span = elem('span', 'project-name');
+  for (const part of name.split(/(?<=[._-])/)) {
+    span.append(document.createTextNode(part), document.createElement('wbr'));
+  }
+  return span;
+}
+
+// The status dot travels with the name when a long name wraps.
+function nameWithDot(name, status) {
+  const wrap = elem('span', 'name-with-dot');
+  if (status) wrap.append(elem('span', `dot ${status}`));
+  wrap.append(projectNameNode(name));
+  return wrap;
+}
+
+function sessionStatus(s) {
+  const st = s.activity && s.activity.state;
+  if (st === 'needs_input') return 'needs';
+  return Object.hasOwn(STATUS_ORDER, st) ? st : 'unknown';
+}
+
+// The Idle filter also holds sessions that exited or can't be read, so every
+// session appears under exactly one filter.
+function statusFilterKey(status) {
+  return status === 'needs' || status === 'working' ? status : 'idle';
+}
+
+function duration(iso) {
+  const then = new Date(iso).getTime();
+  if (!iso || Number.isNaN(then)) return null;
+  const m = Math.floor(Math.max(0, Date.now() - then) / 60000);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
+function sessionMeta(s, status) {
+  const idleFor = duration(s.last_activity_at);
+  const { detail, done_at: doneAt } = s.activity || {};
+  if (status === 'needs') return [idleFor && `Waiting ${idleFor}`, detail].filter(Boolean).join(' · ');
+  if (status === 'working') return detail || 'Working';
+  if (status === 'exited') return 'claude has exited; the pane is at a shell prompt';
+  if (status === 'unknown') return 'Status unavailable';
+  return [doneAt && `Replied ${doneAt}`, idleFor && `idle ${idleFor}`].filter(Boolean).join(' · ') || 'Idle';
+}
+
 function render() {
-  renderRootSwitcher();
-  const activeKeys = new Set(state.sessions.map((s) => s.key));
-
-  const sessions = state.sessions.filter((s) => rootShown(s.root));
-  el.active.replaceChildren(...sessions.map(renderSessionCard));
-  el.activeEmpty.hidden = sessions.length > 0;
-  el.activeEmpty.textContent = state.sessions.length > 0 ? 'No active sessions in this root.' : 'No active sessions.';
-
-  const available = state.projects.filter((p) => !activeKeys.has(p.key));
-  const cloneRows = state.clones.filter((c) => c.status !== 'done');
-  el.available.replaceChildren();
-
-  if (!isMultiRoot()) {
-    const list = elem('ul', 'rows');
-    list.append(...cloneRows.map(renderCloneRow), ...available.map(renderProjectRow));
-    el.available.appendChild(list);
-    const empty = available.length === 0 && cloneRows.length === 0;
-    el.availableEmpty.hidden = !empty;
-    if (empty) {
-      el.availableEmpty.textContent = state.projects.length > 0 ? 'All projects have active sessions.' : 'No projects found.';
-    }
+  // A refresh while a menu is open would rebuild it under the pointer;
+  // wait for the menu to close.
+  if (state.openMenu) {
+    state.renderPending = true;
     return;
   }
-
-  el.availableEmpty.hidden = true;
-  for (const root of state.roots.filter((r) => rootShown(r.key))) {
-    el.available.appendChild(renderRootGroup(
-      root,
-      available.filter((p) => p.root === root.key),
-      cloneRows.filter((c) => c.root === root.key),
-    ));
-  }
+  state.renderPending = false;
+  renderRootSwitcher();
+  renderActive();
+  renderStart();
 }
 
 function renderRootSwitcher() {
@@ -378,6 +433,7 @@ function renderRootSwitcher() {
     btn.append(elem('span', 'count', String(o.count)));
     btn.addEventListener('click', () => {
       state.rootFilter = o.key;
+      if (o.key !== 'all') state.openRoot = o.key;
       saveRootFilter(o.key);
       render();
     });
@@ -385,34 +441,321 @@ function renderRootSwitcher() {
   }));
 }
 
-function renderRootGroup(root, projects, cloneRows) {
-  const title = elem('div', 'group-title');
-  title.append(renderRootChip(root.key), elem('strong', null, root.display_name), elem('code', null, root.path));
+// ---- active sessions ----
 
+function renderActive() {
+  const shown = state.sessions.filter((s) => rootShown(s.root)).map((s) => ({ ...s, ui: sessionStatus(s) }));
+  const counts = { needs: 0, working: 0, idle: 0 };
+  for (const s of shown) counts[statusFilterKey(s.ui)] += 1;
+
+  el.statusFilter.hidden = shown.length === 0;
+  el.statusFilter.replaceChildren(...STATUS_FILTERS.map((f) => {
+    const btn = elem('button', null, f.label);
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', String(state.statusFilter === f.key));
+    if (f.key !== 'all') btn.prepend(elem('span', `dot ${f.key}`));
+    btn.append(elem('span', 'count', String(f.key === 'all' ? shown.length : counts[f.key])));
+    btn.addEventListener('click', () => { state.statusFilter = f.key; render(); });
+    return btn;
+  }));
+
+  el.needsBanner.hidden = counts.needs === 0;
+  el.needsBanner.replaceChildren(
+    elem('span', 'dot needs'),
+    elem('strong', null, counts.needs === 1 ? '1 session is waiting on you.' : `${counts.needs} sessions are waiting on you.`),
+    document.createTextNode(' They are listed first.'),
+  );
+
+  const visible = shown
+    .filter((s) => state.statusFilter === 'all' || statusFilterKey(s.ui) === state.statusFilter)
+    .sort((a, b) => STATUS_ORDER[a.ui] - STATUS_ORDER[b.ui] || a.project_name.localeCompare(b.project_name));
+
+  el.active.replaceChildren();
+  if (!isMultiRoot()) {
+    const list = elem('ul', 'session-list');
+    list.append(...visible.map(renderSessionRow));
+    el.active.append(list);
+  } else {
+    for (const root of state.roots.filter((r) => rootShown(r.key))) {
+      const mine = visible.filter((s) => s.root === root.key);
+      if (mine.length) el.active.append(renderSessionGroup(root, mine, shown.filter((s) => s.root === root.key)));
+    }
+  }
+  el.activeEmpty.hidden = visible.length > 0;
+  if (state.sessions.length === 0) el.activeEmpty.textContent = 'No active sessions. Start one below.';
+  else if (shown.length === 0) el.activeEmpty.textContent = 'No active sessions in this root.';
+  else el.activeEmpty.textContent = 'No sessions match this filter.';
+}
+
+function renderSessionGroup(root, sessions, allInRoot) {
+  const open = !state.collapsed.has(root.key);
+  const n = (k) => allInRoot.filter((s) => statusFilterKey(s.ui) === k).length;
+  const summary = [`${allInRoot.length} ${allInRoot.length === 1 ? 'session' : 'sessions'}`];
+  if (n('working')) summary.push(`${n('working')} working`);
+  if (n('idle')) summary.push(`${n('idle')} idle`);
+
+  const toggle = elem('button', 'group-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.append(elem('span', 'chevron'), renderRootChip(root.key), elem('span', 'group-summary', summary.join(' · ')));
+  if (n('needs')) toggle.append(elem('span', 'status-badge needs push-right', `${n('needs')} needs input`));
+  toggle.addEventListener('click', () => {
+    if (open) state.collapsed.add(root.key);
+    else state.collapsed.delete(root.key);
+    saveCollapsed();
+    render();
+  });
+
+  const group = elem('div', 'session-group');
+  group.dataset.root = root.key;
+  group.append(toggle);
+  if (open) {
+    const list = elem('ul', 'session-list');
+    list.append(...sessions.map(renderSessionRow));
+    group.append(list);
+  }
+  return group;
+}
+
+function projectFromSession(s) {
+  return { name: s.project_name, root: s.root, key: s.key, session_conflict: s.session_conflict, session_name: s.session_name };
+}
+
+function renderSessionRow(s) {
+  const project = projectFromSession(s);
+  const main = elem('div', 'row-main');
+  main.append(
+    nameWithDot(s.project_name, s.ui),
+    elem('span', `status-badge ${s.ui}`, STATUS_LABEL[s.ui]),
+    ...nameBadges(project),
+    elem('span', 'row-meta', sessionMeta(s, s.ui)),
+  );
+  const line = elem('div', 'session-line');
+  line.append(main);
+
+  const openBtn = elem('button', 'primary', 'Open');
+  openBtn.type = 'button';
+  openBtn.addEventListener('click', () => {
+    const u = state.config.remote_control_url;
+    if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
+  });
+
+  const items = [];
+  if (state.config.ttyd_url) items.push({ label: 'Attach terminal', action: openTerminal });
+  items.push(
+    { label: 'Edit .env', action: () => openEnvEditor(project) },
+    { label: hasOverrides(project) ? 'Settings •' : 'Settings', action: () => openSettings(project) },
+    { node: renderAutostartToggle(project) },
+    { label: 'Kill session', danger: true, action: () => killSession(s) },
+  );
+
+  const actions = elem('div', 'row-buttons');
+  actions.append(openBtn, renderMenu(`s:${s.key}`, `More actions for ${s.project_name}`, items));
+  line.append(actions);
+
+  const li = elem('li', `session-row ${s.ui}`);
+  li.append(line);
+  return li;
+}
+
+function openTerminal() {
+  if (!state.config.ttyd_url) return;
+  const url = new URL(state.config.ttyd_url);
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') url.hostname = window.location.hostname;
+  if (/^https?:$/i.test(url.protocol)) window.open(url.toString(), '_blank', 'noopener');
+}
+
+// ---- ⋯ menus ----
+
+function renderMenu(id, label, items) {
+  const wrap = elem('div', 'menu-wrap');
+  wrap.dataset.menu = id;
+  const open = state.openMenu === id;
+  const btn = elem('button', 'menu-button', '⋯');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-expanded', String(open));
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (open) closeMenu(true);
+    else openMenu(id);
+  });
+  wrap.append(btn);
+  if (!open) return wrap;
+
+  const menu = elem('div', 'menu');
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', label);
+  for (const item of items) {
+    if (item.node) {
+      menu.append(item.node);
+      continue;
+    }
+    const mi = elem('button', item.danger ? 'danger-text' : null, item.label);
+    mi.type = 'button';
+    mi.setAttribute('role', 'menuitem');
+    mi.addEventListener('click', () => {
+      closeMenu(false);
+      item.action();
+    });
+    menu.append(mi);
+  }
+  menu.addEventListener('keydown', (e) => {
+    const focusable = [...menu.querySelectorAll('button, input')];
+    const i = focusable.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); focusable[(i + 1) % focusable.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); focusable[(i - 1 + focusable.length) % focusable.length].focus(); }
+  });
+  wrap.append(menu);
+  return wrap;
+}
+
+function openMenu(id) {
+  state.openMenu = null;
+  render();
+  state.openMenu = id;
+  renderActive();
+  renderStart();
+  const first = document.querySelector(`[data-menu="${CSS.escape(id)}"] .menu button, [data-menu="${CSS.escape(id)}"] .menu input`);
+  if (first) first.focus();
+}
+
+function closeMenu(restoreFocus) {
+  const id = state.openMenu;
+  if (!id) return;
+  state.openMenu = null;
+  render();
+  if (restoreFocus) {
+    const btn = document.querySelector(`[data-menu="${CSS.escape(id)}"] .menu-button`);
+    if (btn) btn.focus();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  if (state.openMenu && !e.target.closest('.menu-wrap')) closeMenu(false);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.openMenu) closeMenu(true);
+});
+
+// ---- start a session ----
+
+function availableProjects() {
+  const running = new Set(state.sessions.map((s) => s.key));
+  return state.projects.filter((p) => !running.has(p.key) && rootShown(p.root));
+}
+
+function renderStart() {
+  const available = availableProjects();
+  const cloneRows = state.clones.filter((c) => c.status !== 'done' && rootShown(c.root));
+  const q = state.query.trim().toLowerCase();
+  el.start.replaceChildren();
+
+  if (cloneRows.length) {
+    const clones = elem('ul', 'rows');
+    clones.append(...cloneRows.map(renderCloneRow));
+    el.start.append(clones);
+  }
+
+  if (q) {
+    const matches = available.filter((p) => p.name.toLowerCase().includes(q));
+    const list = elem('ul', 'project-list');
+    list.append(...matches.slice(0, MAX_SEARCH_RESULTS).map((p) => renderProjectRow(p, isMultiRoot())));
+    el.start.append(list);
+    if (matches.length > MAX_SEARCH_RESULTS) {
+      el.start.append(elem('p', 'empty', `${matches.length - MAX_SEARCH_RESULTS} more match. Keep typing to narrow the list.`));
+    }
+    el.startEmpty.hidden = matches.length > 0;
+    el.startEmpty.textContent = `No project matches "${state.query.trim()}".`;
+    return;
+  }
+
+  if (!isMultiRoot()) {
+    const list = elem('ul', 'project-list');
+    list.append(...available.map((p) => renderProjectRow(p, false)));
+    el.start.append(list);
+    el.startEmpty.hidden = available.length > 0 || cloneRows.length > 0;
+    el.startEmpty.textContent = state.projects.length > 0 ? 'Every project has an active session.' : 'No projects found.';
+    return;
+  }
+
+  el.startEmpty.hidden = true;
+  const roots = state.roots.filter((r) => rootShown(r.key));
+  const grid = elem('div', 'root-cards');
+  for (const root of roots) grid.append(renderRootCard(root, available));
+  el.start.append(grid);
+  const openRoot = roots.find((r) => r.key === state.openRoot);
+  if (openRoot) el.start.append(renderRootPanel(openRoot, available.filter((p) => p.root === openRoot.key)));
+}
+
+function renderRootCard(root, available) {
+  const open = state.openRoot === root.key;
+  const total = state.projects.filter((p) => p.root === root.key).length;
+  const running = state.sessions.filter((s) => s.root === root.key).length;
+  const btn = elem('button', 'root-card');
+  btn.type = 'button';
+  btn.setAttribute('aria-expanded', String(open));
+  const label = state.rootErrors.has(root.key) ? 'cannot read this folder' : `${total} projects · ${running} running`;
+  btn.append(renderRootChip(root.key), elem('span', 'root-card-label', label));
+  btn.addEventListener('click', () => { state.openRoot = open ? null : root.key; render(); });
+  btn.dataset.available = String(available.filter((p) => p.root === root.key).length);
+  return btn;
+}
+
+function renderRootPanel(root, projects) {
+  const head = elem('div', 'group-head');
+  const title = elem('div', 'group-title');
+  title.append(renderRootChip(root.key), elem('code', null, root.path));
   const settingsBtn = elem('button', 'small', 'Root settings');
   settingsBtn.type = 'button';
   settingsBtn.setAttribute('aria-label', `Root settings for ${root.display_name}`);
   settingsBtn.addEventListener('click', () => openRootSettings(root.key));
-
   const right = elem('div', 'group-actions');
   right.append(elem('span', 'group-defaults', rootDefaultsSummary(root.key)), settingsBtn);
-
-  const head = elem('div', 'group-head');
   head.append(title, right);
 
-  const list = elem('ul', 'rows');
-  list.append(...cloneRows.map(renderCloneRow), ...projects.map(renderProjectRow));
-
-  const group = elem('div', 'root-group');
-  group.dataset.root = root.key;
-  group.append(head, list);
+  const panel = elem('div', 'root-panel');
+  panel.append(head);
   if (state.rootErrors.has(root.key)) {
-    group.append(elem('p', 'dialog-error', 'ccfleet cannot read this folder. Check that it exists and that the ccfleet account can read it.'));
-  } else if (projects.length === 0 && cloneRows.length === 0) {
-    const hasAny = state.projects.some((p) => p.root === root.key);
-    group.append(elem('p', 'empty', hasAny ? 'Every project here has an active session.' : 'No projects in this root yet.'));
+    panel.append(elem('p', 'dialog-error', 'ccfleet cannot read this folder. Check that it exists and that the ccfleet account can read it.'));
+    return panel;
   }
-  return group;
+  if (projects.length === 0) {
+    const hasAny = state.projects.some((p) => p.root === root.key);
+    panel.append(elem('p', 'empty', hasAny ? 'Every project here has an active session.' : 'No projects in this root yet.'));
+    return panel;
+  }
+  const list = elem('ul', 'project-list');
+  list.append(...projects.map((p) => renderProjectRow(p, false)));
+  panel.append(list);
+  return panel;
+}
+
+function renderProjectRow(p, showRoot) {
+  const startBtn = elem('button', 'primary', 'Start session');
+  startBtn.type = 'button';
+  startBtn.disabled = p.session_conflict;
+  if (p.session_conflict) startBtn.title = 'Rename one of the clashing folders first';
+  startBtn.addEventListener('click', () => startSession(p, startBtn));
+
+  const items = [
+    { label: 'Edit .env', action: () => openEnvEditor(p) },
+    { label: hasOverrides(p) ? 'Settings •' : 'Settings', action: () => openSettings(p) },
+    { node: renderAutostartToggle(p) },
+  ];
+  const actions = elem('div', 'row-buttons');
+  actions.append(startBtn, renderMenu(`p:${p.key}`, `More actions for ${p.name}`, items));
+
+  const main = elem('div', 'row-main');
+  if (showRoot) main.append(renderRootChip(p.root));
+  main.append(nameWithDot(p.name, null), ...nameBadges(p));
+  const line = elem('div', 'session-line');
+  line.append(main, actions);
+  const li = elem('li', 'project-row');
+  li.append(line);
+  return li;
 }
 
 function renderCloneRow(job) {
@@ -433,6 +776,10 @@ function projectOverrides(key) {
   return state.settings[key] || {};
 }
 
+function hasOverrides(project) {
+  return Boolean(state.settings[project.key]);
+}
+
 function renderPromptsOffBadge(project) {
   if (layeredSetting('skip_permissions', project.root, projectOverrides(project.key)).value !== true) return null;
   const badge = elem('span', 'badge prompts-off', 'prompts off');
@@ -447,13 +794,11 @@ function renderConflictBadge(project) {
   return badge;
 }
 
-function renderSettingsButton(project) {
-  const hasOverrides = Boolean(state.settings[project.key]);
-  const btn = elem('button', hasOverrides ? 'has-overrides' : null, hasOverrides ? 'Settings •' : 'Settings');
-  btn.type = 'button';
-  btn.setAttribute('aria-label', hasOverrides ? `Settings for ${project.name} (customized)` : `Settings for ${project.name}`);
-  btn.addEventListener('click', () => openSettings(project));
-  return btn;
+function renderBootBadge(project) {
+  if (!state.autostart.has(project.key)) return null;
+  const badge = elem('span', 'badge boot', 'boot');
+  badge.title = 'Starts when ccfleet starts, including at boot';
+  return badge;
 }
 
 function renderAutostartToggle(project) {
@@ -478,7 +823,7 @@ function renderAutostartFailure(project) {
 }
 
 function nameBadges(project) {
-  return [renderAutostartFailure(project), renderPromptsOffBadge(project), renderConflictBadge(project)].filter(Boolean);
+  return [renderAutostartFailure(project), renderPromptsOffBadge(project), renderBootBadge(project), renderConflictBadge(project)].filter(Boolean);
 }
 
 async function setAutostart(project, input) {
@@ -497,72 +842,6 @@ async function setAutostart(project, input) {
   } finally {
     input.disabled = state.autostartError;
   }
-}
-
-function renderSessionCard(s) {
-  const project = { name: s.project_name, root: s.root, key: s.key, session_conflict: s.session_conflict, session_name: s.session_name };
-  const nameLine = elem('div', 'row-name');
-  if (isMultiRoot()) nameLine.append(renderRootChip(s.root));
-  nameLine.append(elem('span', 'project-name', s.project_name), ...nameBadges(project));
-
-  const header = elem('div', 'card-header');
-  header.append(nameLine, elem('span', `badge ${s.status}`, s.status));
-
-  const meta = elem(
-    'div',
-    'card-meta',
-    `started ${timeSince(s.started_at)} · ${s.current_command || 'unknown'}${isMultiRoot() ? ` · ${s.session_name}` : ''}`,
-  );
-
-  const openBtn = elem('button', 'primary', 'Open');
-  openBtn.addEventListener('click', () => {
-    const u = state.config.remote_control_url;
-    if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
-  });
-
-  const attachBtn = elem('button', null, 'Attach');
-  attachBtn.disabled = !state.config.ttyd_url;
-  attachBtn.addEventListener('click', () => {
-    if (!state.config.ttyd_url) return;
-    const url = new URL(state.config.ttyd_url);
-    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
-      url.hostname = window.location.hostname;
-    }
-    if (/^https?:$/i.test(url.protocol)) window.open(url.toString(), '_blank', 'noopener');
-  });
-
-  const envBtn = elem('button', null, '.env');
-  envBtn.addEventListener('click', () => openEnvEditor(project));
-
-  const killBtn = elem('button', 'danger', 'Kill');
-  killBtn.addEventListener('click', () => killSession(s));
-
-  const actions = elem('div', 'card-actions');
-  actions.append(openBtn, attachBtn, envBtn, renderSettingsButton(project), killBtn, renderAutostartToggle(project));
-
-  const card = elem('div', 'card');
-  card.append(header, meta, actions);
-  return card;
-}
-
-function renderProjectRow(p) {
-  const envBtn = elem('button', null, '.env');
-  envBtn.addEventListener('click', () => openEnvEditor(p));
-
-  const startBtn = elem('button', 'primary', 'Start session');
-  startBtn.disabled = p.session_conflict;
-  if (p.session_conflict) startBtn.title = 'Rename one of the clashing folders first';
-  startBtn.addEventListener('click', () => startSession(p, startBtn));
-
-  const actions = elem('div', 'row-actions');
-  actions.append(renderAutostartToggle(p), envBtn, renderSettingsButton(p), startBtn);
-
-  const name = elem('div', 'row-name');
-  name.append(elem('span', 'project-name', p.name), ...nameBadges(p));
-
-  const li = elem('li', 'row');
-  li.append(name, actions);
-  return li;
 }
 
 async function startSession(project, btn) {
@@ -939,8 +1218,15 @@ el.btnRestartTtyd.addEventListener('click', () =>
   systemAction('/api/system/ttyd/restart', el.btnRestartTtyd, 'ttyd restarting'),
 );
 
+el.projectSearch.addEventListener('input', () => {
+  state.query = el.projectSearch.value.slice(0, 100);
+  renderStart();
+});
+
 (async function init() {
   state.rootFilter = loadRootFilter();
+  state.collapsed = loadCollapsed();
+  if (state.rootFilter !== 'all') state.openRoot = state.rootFilter;
   await Promise.all([loadConfig(), refreshRoots()]);
   await Promise.all([refresh(), refreshResources()]);
   setInterval(refresh, POLL_MS);

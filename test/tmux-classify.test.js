@@ -2,7 +2,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { classify } = require('../lib/tmux');
+const tmux = require('../lib/tmux');
+
+const { classify } = tmux;
 
 test('classify returns active for claude or node', () => {
   assert.equal(classify('claude'), 'active');
@@ -19,4 +21,10 @@ test('classify returns unknown for empty or unfamiliar', () => {
   assert.equal(classify(''), 'unknown');
   assert.equal(classify(undefined), 'unknown');
   assert.equal(classify('vim'), 'unknown');
+});
+
+test('capturePane refuses invalid session names before running tmux', async () => {
+  for (const bad of ['', 'a b', 'x;rm -rf /', '../x', 'a.b', 'x'.repeat(200)]) {
+    await assert.rejects(tmux.capturePane(bad), { code: 'INVALID_SESSION' }, JSON.stringify(bad));
+  }
 });

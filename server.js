@@ -20,6 +20,7 @@ const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
+const { parsePane } = require('./lib/paneState');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
@@ -401,6 +402,18 @@ app.get('/api/projects', async (_req, res, next) => {
   }
 });
 
+// What the session is doing, read from its pane. A pane that can't be read,
+// or a session whose claude has exited to a shell, reports that plainly.
+async function sessionActivity(session) {
+  if (session.status !== 'active') return { state: session.status === 'idle' ? 'exited' : 'unknown', detail: null, done_at: null };
+  try {
+    return parsePane(await tmux.capturePane(session.session_name));
+  } catch (err) {
+    logger.debug({ event: 'pane_capture_failed', session_name: session.session_name, code: err.code }, 'could not read session pane');
+    return { state: 'unknown', detail: null, done_at: null };
+  }
+}
+
 app.get('/api/sessions', async (_req, res, next) => {
   try {
     const [allSessions, { projects }] = await Promise.all([
@@ -418,6 +431,7 @@ app.get('/api/sessions', async (_req, res, next) => {
         const p = projectBySession.get(s.session_name);
         return { ...s, project_name: p.name, root: p.root, key: p.key, session_conflict: p.session_conflict };
       });
+    await Promise.all(sessions.map(async (s) => { s.activity = await sessionActivity(s); }));
     res.json({ sessions });
   } catch (err) {
     next(err);

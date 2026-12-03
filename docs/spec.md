@@ -174,7 +174,9 @@ Returns active tmux sessions, joined against the project list.
       "session_conflict": false,
       "started_at": "2026-05-28T09:14:22Z",
       "current_command": "claude",
-      "status": "active"
+      "status": "active",
+      "last_activity_at": "2026-05-28T11:02:09Z",
+      "activity": { "state": "idle", "detail": null, "done_at": "11:02 AM" }
     }
   ]
 }
@@ -184,6 +186,15 @@ Returns active tmux sessions, joined against the project list.
 - `active` — pane is running `claude` (or `node`, since claude spawns node)
 - `idle` — pane is a shell prompt (claude has exited)
 - `unknown` — pane command couldn't be determined
+
+`last_activity_at` is tmux's last-output time for the session's window, or `null`.
+
+`activity` is what claude is doing, read from the bottom 40 lines of the pane (`lib/paneState.js`):
+- `state`: `needs_input` (a permission prompt, plan approval or multiple-choice question is on screen), `working` (the footer shows "esc to interrupt"), `idle` (waiting for a prompt), `exited` (`status` is `idle`), or `unknown` (`status` is `unknown`, or the pane couldn't be read).
+- `detail`: for `needs_input`, the question line; for `working`, the spinner line. At most 160 characters, control characters removed. Otherwise `null`.
+- `done_at`: for `idle`, the clock time from claude's last "done" line, as claude printed it. Otherwise `null`.
+
+Claude Code's screen is not a documented interface, so unmatched text reads as `idle` rather than a guess.
 
 ### `POST /api/sessions`
 
@@ -407,26 +418,29 @@ Single-page app. Three sections, top to bottom:
 - A small "refresh" button that re-fetches projects + sessions
 
 ### Active Sessions
-- One card per running session
-- Each card shows: project name, status badge (green = active, yellow = idle, gray = unknown), time since started
-- Buttons per card:
-  - **Open** — deep-links to `https://claude.ai/code` (Remote Control surface) in a new tab
-  - **Attach (terminal)** — opens ttyd in a new tab attached to this session
-  - **Settings** — see Available Projects
-  - **Kill** — opens a confirm dialog, then `DELETE`s the session
-  - **Start at boot** checkbox — see Available Projects
+- One row per running session, from `activity` in `GET /api/sessions`. Status filters (All, Needs input, Working, Idle) above the list show a count each; Idle also holds sessions that exited or can't be read.
+- With two or more roots, rows are grouped by root in collapsible sections. A section header shows the root chip, session counts and a **needs input** count; collapsed sections are remembered per browser in `localStorage`. With one root the rows are a flat list.
+- Within a group, sessions that need input come first, then working, then idle, then by name. A banner counts the sessions waiting on the user.
+- Each row shows: status dot and badge (the badge carries the text, so color is never the only signal), project name, badges (autostart failed, prompts off, boot, name clash) and a line saying what claude is doing: the question for needs input, the spinner line for working, or when it last replied and how long it has been idle.
+- **Open** deep-links to `https://claude.ai/code` (Remote Control surface) in a new tab. The ⋯ menu holds:
+  - **Attach terminal** — opens ttyd in a new tab attached to this session (only when `TTYD_URL` is set)
+  - **Edit .env** and **Settings** — see Start a Session
+  - **Start at boot** checkbox — see Start a Session
+  - **Kill session** — opens a confirm dialog, then `DELETE`s the session
+- The menu opens with focus on its first item, arrow keys move between items, and Escape or a click outside closes it. The 5-second refresh waits while a menu is open.
 - If no sessions are running, show a friendly empty state.
 
-### Available Projects
-- One row per project under `~/git/` that does *not* currently have a session
-- Each row shows: project name, "Start session" button
-- Tapping "Start session" calls `POST /api/sessions`, then optimistically moves the project to the Active Sessions section
-- A **Start at boot** checkbox on every row and card calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
+### Start a Session
+- A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).
+- With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root settings** button. With one root, the projects are listed directly.
+- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings** and **Start at boot**
+- Tapping "Start session" calls `POST /api/sessions`, then moves the project to the Active Sessions section
+- The **Start at boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.
-- A **Settings** button on every row and card opens a dialog with Model (text, blank = default), Effort, and Permission prompts (Default / On / Off). Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
-- The button reads **Settings •** when the project has overrides. A red **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
+- **Settings** in every ⋯ menu opens a dialog with Model (text, blank = default), Effort, and Permission prompts (Default / On / Off). Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
+- The menu item reads **Settings •** when the project has overrides. An outlined **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
 - **New repo** and **Clone repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
-- With two or more roots: a switcher above Active sessions (All plus one pill per root with its project count, remembered per browser in `localStorage`) filters both sections. Available projects are grouped under a heading per root showing its chip, display name, folder, a one-line summary of its defaults, and a **Root settings** button. Session cards get the root chip and show their tmux session name. New repo and Clone repo show a root picker that starts on the filtered root. With one root none of this appears.
+- With two or more roots: a switcher above Active sessions (All plus one pill per root with its project count, remembered per browser in `localStorage`) filters both sections. New repo and Clone repo show a root picker that starts on the filtered root. With one root none of this appears.
 - **Root settings** edits the display name and root defaults; the folder is shown read-only. Project Settings Default labels name their source, e.g. "Default (high, from Client 1)".
 - Projects with `session_conflict` show a **name clash** badge and a disabled Start session button.
 - Running clones appear at the top of the list with a **cloning…** badge and their URL. Failed clones show **clone failed** and git's error until the job expires. A toast reports when a clone started from this page finishes or fails.
@@ -553,7 +567,7 @@ Manual is fine for v1. Real test cases to walk through after each step:
 
 1. Start the server with no tmux sessions running   projects list should populate, sessions list should be empty.
 2. Start a session via the UI   it should appear in the Active Sessions section within 5 seconds.
-3. Kill the session via the UI   it should disappear and reappear in Available Projects.
+3. Kill the session via the UI   it should disappear and reappear under Start a Session.
 4. Start a session, then `exit` Claude in the actual tmux session   status should flip from `active` to `idle`.
 5. Try to start a session with a name containing `;` or `..` via curl   should be rejected.
 6. Restart the Mini   after boot, the server should come up automatically via launchd.

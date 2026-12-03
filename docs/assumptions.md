@@ -198,3 +198,8 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** If a change adds an endpoint to the 5-second poll, recount the per-tab rate and revisit the default.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-09-30
+
+- **Assumption:** Session status (needs input, working, idle) is read from the visible text of each session's tmux pane, not from Claude Code hooks.
+- **Why:** Pane text works for every running session today, with no change to the user's Claude settings and nothing to install per project. It costs one `tmux capture-pane` per session per poll, which is a few milliseconds each. Claude Code's screen isn't a documented interface, so the parser matches loosely (the "esc to interrupt" footer, permission and choice prompts, the "done" line after a turn), reads anything else as idle rather than guessing, strips control characters, and caps the detail line at 160 characters. Pane text can include prompt content, so it goes only to the dashboard and is never logged. Hooks remain the better long-term source and the project detail page will need them; if they're added, they should replace this parser rather than run alongside it.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-02
