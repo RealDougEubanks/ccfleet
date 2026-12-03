@@ -119,6 +119,7 @@ test('tools call the right endpoints', async () => {
     'DELETE /api/sessions/work-app': () => null,
     'PUT /api/projects/app/autostart': () => ({ projects: ['work/app'] }),
     'POST /api/projects/app/schedules': (_p, body) => ({ id: 'abcabcabcabc', ...body }),
+    'POST /api/projects/app/rename': (_p, body) => ({ project_name: body.new_name }),
   });
   let r = await call('list_projects', { query: 'AP' }, client);
   assert.deepEqual(JSON.parse(r.result.content[0].text).projects[0], { name: 'app', root: 'work', session_name: 'work-app', running: true, name_clash: false });
@@ -128,6 +129,9 @@ test('tools call the right endpoints', async () => {
   assert.deepEqual(calls.at(-1), ['PUT', '/api/projects/app/autostart?root=work', { enabled: true }]);
   await call('create_schedule', { name: 'app', root: 'work', cron: '0 9 * * *', prompt: 'hi' }, client);
   assert.deepEqual(calls.at(-1), ['POST', '/api/projects/app/schedules?root=work', { cron: '0 9 * * *', prompt: 'hi' }]);
+  assert.equal((await call('rename_project', { name: 'app', new_name: 'app2' }, client)).result.isError, true);
+  await call('rename_project', { name: 'app', root: 'work', new_name: 'app2', confirm: true }, client);
+  assert.deepEqual(calls.at(-1), ['POST', '/api/projects/app/rename?root=work', { new_name: 'app2', update_claude_name: undefined }]);
   r = await call('kill_session', { name: 'ghost', confirm: true }, client);
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /no project "ghost"/);

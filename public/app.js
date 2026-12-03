@@ -109,6 +109,15 @@ const el = {
   cloneError: $('clone-error'),
   cloneStart: $('clone-start'),
   cloneCancel: $('clone-cancel'),
+  settingsRcName: $('settings-rc-name'),
+  renameDialog: $('rename-dialog'),
+  renameForm: $('rename-form'),
+  renameTitle: $('rename-dialog-title'),
+  renameName: $('rename-name'),
+  renameClaude: $('rename-claude'),
+  renameError: $('rename-error'),
+  renameSave: $('rename-save'),
+  renameCancel: $('rename-cancel'),
   scheduleDialog: $('schedule-dialog'),
   scheduleForm: $('schedule-form'),
   scheduleTitle: $('schedule-dialog-title'),
@@ -767,6 +776,7 @@ function renderProjectRow(p, showRoot) {
   const items = [
     { label: 'Edit .env', action: () => openEnvEditor(p) },
     { label: hasOverrides(p) ? 'Settings •' : 'Settings', action: () => openSettings(p) },
+    { label: 'Rename', action: () => openRename(p) },
     { node: renderAutostartToggle(p) },
   ];
   const actions = elem('div', 'row-buttons');
@@ -1006,6 +1016,7 @@ function openSettings(project) {
   el.settingsTitle.textContent = projectTitle(project, 'settings');
   el.settingsModel.placeholder = `Default: ${inherited('model').value || ''} (from ${inherited('model').from})`;
   el.settingsModel.value = overrides.model || '';
+  el.settingsRcName.value = overrides.remote_control_name || '';
   el.settingsEffortDefault.textContent = defaultLabel(inherited('effort'), effortText);
   el.settingsEffort.value = overrides.effort || '';
   el.settingsSkipDefault.textContent = defaultLabel(inherited('skip_permissions'), promptsText);
@@ -1031,6 +1042,7 @@ function settingsBody() {
     model: model || null,
     effort: el.settingsEffort.value || null,
     skip_permissions: skip === '' ? null : skip === 'true',
+    remote_control_name: el.settingsRcName.value.trim() || null,
   };
 }
 
@@ -1429,6 +1441,7 @@ function renderDetailHead(project, session, status, data) {
     focusKey(button('Edit .env', null, () => openEnvEditor(project)), 'env'),
   );
   if (session) actions.append(focusKey(button('Kill session', 'danger', () => killSession(session)), 'kill'));
+  else actions.append(focusKey(button('Rename', null, () => openRename(project)), 'rename'));
 
   head.append(titleRow, info, actions);
   return head;
@@ -1709,6 +1722,48 @@ function deleteSchedule(project, s) {
     }
   });
 }
+
+
+// ---- rename ----
+
+let renameProjectTarget = null;
+
+function openRename(project) {
+  renameProjectTarget = project;
+  el.renameTitle.textContent = projectTitle(project, 'rename');
+  el.renameName.value = project.name;
+  el.renameClaude.checked = true;
+  setDialogError(el.renameError, '');
+  el.renameSave.disabled = false;
+  el.renameDialog.showModal();
+  el.renameName.select();
+}
+
+el.renameCancel.addEventListener('click', () => el.renameDialog.close());
+
+el.renameForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const project = renameProjectTarget;
+  if (!project || !el.renameForm.reportValidity()) return;
+  const newName = el.renameName.value.trim();
+  el.renameSave.disabled = true;
+  try {
+    const r = await api(projectUrl(project, 'rename'), {
+      method: 'POST',
+      body: JSON.stringify({ new_name: newName, update_claude_name: el.renameClaude.checked }),
+    });
+    el.renameDialog.close();
+    const note = r.ccfleet_state_moved ? '' : ' Some ccfleet settings did not move; check the log.';
+    showToast(`renamed to ${r.project_name}.${note}`, r.ccfleet_state_moved ? undefined : 'error');
+    if (state.detail && state.detail.name === project.name && state.detail.root === project.root) {
+      window.location.hash = detailHash({ name: r.project_name, root: r.root });
+    }
+    await refresh();
+  } catch (err) {
+    setDialogError(el.renameError, err.message);
+    el.renameSave.disabled = false;
+  }
+});
 
 // ---- system ----
 

@@ -109,6 +109,24 @@
       </form>
     </dialog>
 
+    <dialog id="rename-dialog" class="form-dialog" aria-labelledby="rename-dialog-title">
+      <form id="rename-form" method="dialog">
+        <h3 id="rename-dialog-title" class="env-dialog-title"></h3>
+        <p class="env-note">Renames the folder and moves Claude's history for it, so <code>--continue</code> still opens the last conversation. Start at boot, settings and scheduled prompts move too. ccfleet backs up what it changes in its state folder.</p>
+        <label class="field">
+          <span>New name</span>
+          <input id="rename-name" type="text" maxlength="64" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <small>Letters, digits, dot, underscore and dash.</small>
+        </label>
+        <label class="check-field"><input id="rename-claude" type="checkbox" checked /> Use the new name in Claude (Remote Control)</label>
+        <p id="rename-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="rename-cancel" type="button">Cancel</button>
+          <button id="rename-save" type="submit" class="primary">Rename</button>
+        </menu>
+      </form>
+    </dialog>
+
     <dialog id="settings-dialog" class="form-dialog" aria-labelledby="settings-dialog-title">
       <form id="settings-form" method="dialog">
         <h3 id="settings-dialog-title" class="env-dialog-title"></h3>
@@ -117,6 +135,11 @@
           <span>Model</span>
           <input id="settings-model" type="text" maxlength="64" pattern="[a-zA-Z0-9._\-]+" spellcheck="false" autocomplete="off" autocapitalize="off" />
           <small>Leave blank to use the default.</small>
+        </label>
+        <label class="field">
+          <span>Name in Claude</span>
+          <input id="settings-rc-name" type="text" maxlength="64" pattern="[a-zA-Z0-9._\-]+" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Default: the git remote's repo name, else the folder name" />
+          <small>The project part of the Remote Control session name. Applies at the next session start.</small>
         </label>
         <label class="field">
           <span>Effort</span>

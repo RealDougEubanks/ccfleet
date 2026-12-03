@@ -13,6 +13,7 @@
 | `kill_session` | Stops a session. Needs `confirm: true`. |
 | `create_repo` | `git init` a new folder in a root. Refuses existing names. |
 | `clone_repo` / `list_clones` | Clones in the background and reports progress. Refuses existing names. |
+| `rename_project` | Renames a project and moves its Claude history and ccfleet state. Needs `confirm: true`; the session must be stopped. |
 | `set_start_at_boot` | Turns Start at boot on or off. |
 | `set_project_settings` | Model, effort and permission-prompt overrides (`null` inherits). |
 | `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule` | Scheduled prompts. Delete needs `confirm: true`. |

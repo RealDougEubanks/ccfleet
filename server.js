@@ -24,6 +24,8 @@ const { parsePane } = require('./lib/paneState');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
+const { renameProject } = require('./lib/rename');
+const { resolveProjectIdentity } = require('./lib/git');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
@@ -31,7 +33,7 @@ const rootSettings = require('./lib/rootSettings');
 const {
   DEFAULT_ROOT_KEY, displayPath, getRoot, getRoots, isValidRootKey, parseProjectKey, parseRootsConfig, projectKey, resolveProject,
 } = require('./lib/roots');
-const { codedError } = require('./lib/stateDir');
+const { codedError, stateDir } = require('./lib/stateDir');
 const repos = require('./lib/repos');
 const { globalClaudeSettings } = require('./lib/claude');
 const { isValidSessionName, isValidProjectName } = require('./lib/sanitize');
@@ -229,6 +231,11 @@ const createProjectSchema = z.object({
   root: rootField,
 }).strict();
 
+const renameProjectSchema = z.object({
+  new_name: z.string().min(1).max(64),
+  update_claude_name: z.boolean().optional(),
+}).strict();
+
 const cloneProjectSchema = z.object({
   url: z.string().min(1).max(repos.MAX_URL_LENGTH + 64),
   name: z.string().max(64).optional(),
@@ -315,7 +322,11 @@ async function assertNoSessionClash(project) {
   }
 }
 
+// Keys of projects being renamed; nothing may start a session for them.
+const renaming = new Set();
+
 async function startProjectSession(project) {
+  if (renaming.has(project.key)) throw codedError('PROJECT_BUSY', 'this project is being renamed');
   await assertNoSessionClash(project);
   return tmux.createSession(project);
 }
@@ -473,7 +484,7 @@ app.post('/api/sessions', async (req, res, next) => {
       if (err.code === 'SESSION_EXISTS') {
         return res.status(409).json({ error: 'session already exists' });
       }
-      if (err.code === 'SESSION_NAME_CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
+      if (err.code === 'SESSION_NAME_CONFLICT' || err.code === 'PROJECT_BUSY') return res.status(409).json({ error: err.message, code: err.code });
       if (LAUNCH_CONFIG_ERRORS.has(err.code)) return res.status(422).json({ error: err.message, code: err.code });
       if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
       throw err;
@@ -870,6 +881,121 @@ app.post('/api/projects/:project_name/schedules/:schedule_id/run', requireJson, 
     if (sendLookupError(res, err)) return;
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
+  }
+});
+
+// ---- rename a project ----
+
+// Moves ccfleet's own state from one project key to another.
+async function moveCcfleetState(oldKey, newKey) {
+  await clearStaleState(newKey);
+  if ((await autostart.listAutostart()).includes(oldKey)) {
+    await autostart.setAutostart(newKey, true);
+    await autostart.setAutostart(oldKey, false);
+  }
+  const settings = await projectSettings.getSettings(oldKey);
+  if (Object.keys(settings).length) {
+    await projectSettings.setSettings(newKey, {
+      model: settings.model ?? null,
+      effort: settings.effort ?? null,
+      skip_permissions: settings.skip_permissions ?? null,
+      remote_control_name: settings.remote_control_name ?? null,
+    });
+    await projectSettings.clearSettings(oldKey);
+  }
+  await schedules.moveProject(oldKey, newKey);
+  scheduler.replan();
+}
+
+const RENAME_ERRORS = {
+  RENAME_INVALID: 400,
+  RENAME_TARGET_EXISTS: 409,
+  RENAME_HISTORY_EXISTS: 409,
+  PROJECT_BUSY: 409,
+  SESSION_NAME_CONFLICT: 409,
+  PROJECT_NOT_FOUND: 404,
+};
+
+app.post('/api/projects/:project_name/rename', requireJson, async (req, res, next) => {
+  let lockedKeys = [];
+  try {
+    const parsed = renameProjectSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'invalid request body' });
+    const project = projectFromParams(req);
+    const { new_name: newName, update_claude_name: updateClaudeName = true } = parsed.data;
+    if (!isValidProjectName(newName)) return res.status(400).json({ error: 'invalid new name' });
+    if (newName === project.name) return res.status(400).json({ error: 'the new name is the same as the old one' });
+    if (!(await projectExistsOnDisk(project))) return res.status(404).json({ error: 'project not found' });
+    const target = resolveProject(project.root.key, newName);
+    // resolveProject already confines both folders to the root; repeated
+    // inline next to the filesystem access it protects.
+    const rootPrefix = path.resolve(project.root.path) + path.sep;
+    if (!path.resolve(project.dir).startsWith(rootPrefix) || !path.resolve(target.dir).startsWith(rootPrefix)) {
+      return res.status(400).json({ error: 'invalid project name' });
+    }
+    if (renaming.has(project.key) || renaming.has(target.key) || repos.isCloning(project.key) || repos.isCloning(target.key)) {
+      throw codedError('PROJECT_BUSY', 'this project is busy; try again in a moment');
+    }
+    if ((await tmux.sessionExists(project.sessionName)) || (await tmux.sessionExists(target.sessionName))) {
+      throw codedError('PROJECT_BUSY', 'kill the session before renaming the project');
+    }
+    await assertNoSessionClash(target);
+    lockedKeys = [project.key, target.key];
+    for (const k of lockedKeys) renaming.add(k);
+
+    // The name Claude shows follows the folder unless the git origin sets it.
+    const originName = await resolveProjectIdentity(project.dir);
+    const result = await renameProject({
+      oldDir: project.dir,
+      newDir: target.dir,
+      claudeHome: path.join(os.homedir(), '.claude'),
+      claudeJson: path.join(os.homedir(), '.claude.json'),
+      backupRoot: path.join(stateDir(), 'rename-backups'),
+      logger,
+    });
+    let stateMoved = true;
+    try {
+      await moveCcfleetState(project.key, target.key);
+      const custom = (await projectSettings.getSettings(target.key)).remote_control_name;
+      if (updateClaudeName && !custom && originName !== project.name && originName !== newName) {
+        const current = await projectSettings.getSettings(target.key);
+        await projectSettings.setSettings(target.key, {
+          model: current.model ?? null,
+          effort: current.effort ?? null,
+          skip_permissions: current.skip_permissions ?? null,
+          remote_control_name: newName,
+        });
+      }
+    } catch (err) {
+      stateMoved = false;
+      logger.error({ event: 'rename_state_move_failed', from: project.key, to: target.key, code: err.code }, 'project renamed but ccfleet settings were not all moved');
+    }
+    const remoteControlName = await tmux.remoteControlNameFor(target).catch(() => null);
+    logger.info({
+      event: 'project_renamed', from: project.key, to: target.key, history_moved: result.history_moved,
+      transcripts_updated: result.transcripts_updated, claude_json_updated: result.claude_json_updated, state_moved: stateMoved, ip: req.ip,
+    }, 'project renamed');
+    res.json({
+      project_name: newName,
+      root: project.root.key,
+      key: target.key,
+      remote_control_name: remoteControlName,
+      ...result,
+      backup_dir: displayPath(result.backup_dir),
+      ccfleet_state_moved: stateMoved,
+    });
+  } catch (err) {
+    if (sendLookupError(res, err)) return;
+    const status = RENAME_ERRORS[err.code];
+    if (status) return res.status(status).json({ error: err.message, code: err.code });
+    if (err.code === 'RENAME_FAILED') {
+      logger.error({ event: 'rename_failed', code: err.cause && err.cause.code }, 'project rename failed and was rolled back');
+      return res.status(500).json({ error: err.message, code: err.code });
+    }
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  } finally {
+    for (const k of lockedKeys) renaming.delete(k);
   }
 });
 
