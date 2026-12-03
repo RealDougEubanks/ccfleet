@@ -1131,3 +1131,20 @@ test('project settings accept a Remote Control name and keep it when older clien
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('project settings accept keep_running and keep it when omitted', async () => {
+  const dir = path.join(tmpGitRoot, 'keeper');
+  await fs.mkdir(path.join(dir, '.git'), { recursive: true });
+  try {
+    let res = await put('/api/projects/keeper/settings', { model: null, effort: null, skip_permissions: null, keep_running: true });
+    assert.deepEqual((await res.json()).overrides, { keep_running: true });
+    res = await put('/api/projects/keeper/settings', { model: null, effort: 'low', skip_permissions: null });
+    assert.deepEqual((await res.json()).overrides, { effort: 'low', keep_running: true });
+    assert.equal((await put('/api/projects/keeper/settings', { model: null, effort: null, skip_permissions: null, keep_running: 'yes' })).status, 400);
+    const detail = await (await get('/api/projects/keeper/detail')).json();
+    assert.equal(detail.watchdog, null);
+  } finally {
+    await put('/api/projects/keeper/settings', { model: null, effort: null, skip_permissions: null, remote_control_name: null, keep_running: null });
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

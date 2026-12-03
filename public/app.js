@@ -110,6 +110,7 @@ const el = {
   cloneStart: $('clone-start'),
   cloneCancel: $('clone-cancel'),
   settingsRcName: $('settings-rc-name'),
+  settingsKeep: $('settings-keep'),
   renameDialog: $('rename-dialog'),
   renameForm: $('rename-form'),
   renameTitle: $('rename-dialog-title'),
@@ -856,8 +857,15 @@ function renderAutostartFailure(project) {
   return badge;
 }
 
+function renderKeepRunningBadge(project) {
+  if (projectOverrides(project.key).keep_running !== true) return null;
+  const badge = elem('span', 'badge boot', 'auto-restart');
+  badge.title = 'ccfleet restarts this session if it stops';
+  return badge;
+}
+
 function nameBadges(project) {
-  return [renderAutostartFailure(project), renderPromptsOffBadge(project), renderBootBadge(project), renderConflictBadge(project)].filter(Boolean);
+  return [renderAutostartFailure(project), renderPromptsOffBadge(project), renderBootBadge(project), renderKeepRunningBadge(project), renderConflictBadge(project)].filter(Boolean);
 }
 
 async function setAutostart(project, input) {
@@ -1017,6 +1025,7 @@ function openSettings(project) {
   el.settingsModel.placeholder = `Default: ${inherited('model').value || ''} (from ${inherited('model').from})`;
   el.settingsModel.value = overrides.model || '';
   el.settingsRcName.value = overrides.remote_control_name || '';
+  el.settingsKeep.checked = overrides.keep_running === true;
   el.settingsEffortDefault.textContent = defaultLabel(inherited('effort'), effortText);
   el.settingsEffort.value = overrides.effort || '';
   el.settingsSkipDefault.textContent = defaultLabel(inherited('skip_permissions'), promptsText);
@@ -1043,6 +1052,7 @@ function settingsBody() {
     effort: el.settingsEffort.value || null,
     skip_permissions: skip === '' ? null : skip === 'true',
     remote_control_name: el.settingsRcName.value.trim() || null,
+    keep_running: el.settingsKeep.checked ? true : null,
   };
 }
 
@@ -1397,6 +1407,13 @@ function renderDetailHead(project, session, status, data) {
   if (status) titleRow.append(elem('span', `status-badge ${status}`, STATUS_LABEL[status]));
   else titleRow.append(elem('span', 'status-badge', 'no session'));
   titleRow.append(...nameBadges(project));
+  const wd = data.watchdog;
+  if (wd && wd.status === 'restarting') titleRow.append(elem('span', 'status-badge needs', 'restarting'));
+  if (wd && wd.status === 'failed') {
+    const b = elem('span', 'badge failed', 'auto-restart gave up');
+    b.title = 'The session stopped several times in a few minutes. Start it to try again.';
+    titleRow.append(b);
+  }
 
   const conv = data.conversation;
   const info = elem('div', 'detail-info');

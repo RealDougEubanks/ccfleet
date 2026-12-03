@@ -233,3 +233,10 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** Claude finds a project's conversations by its path. Without these changes a renamed project loses `--continue` and its trust entry, which the user asked rename to keep. Only lines whose `cwd` is exactly the old path or under it change, and file modification times are restored because `--continue` picks the newest transcript. Everything touched is copied first (APFS clones, so cheap), and the last 10 backups are kept. Other Claude processes may write `~/.claude.json` at the same moment; the read-modify-write is kept short and the file is replaced atomically, which is how Claude itself writes it, but a write landing in that window could be lost. Rename is refused while the project's session runs, and session starts for the project are blocked for its duration. Verified end to end: a conversation started before a rename was resumed with `claude -p --continue` afterwards.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-03
+
+---
+
+- **Assumption:** The watchdog treats any disappearance of a watched session as a crash, except a Kill sent through ccfleet.
+- **Why:** tmux can't tell ccfleet why a session ended. A Kill from the dashboard, the API or the MCP bridge is recorded before the session is stopped, so it is never undone. Stopping it any other way (`/exit`, `tmux kill-session`) gets it restarted; to stop it for good, use Kill or turn the setting off. Only sessions the watchdog has seen running are restarted, so turning the setting on never starts a session by itself. The Kill record lives in memory, and after a ccfleet restart only Start at boot decides what starts. One `tmux list-sessions` every 30 seconds runs only while at least one project has the setting on.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03
