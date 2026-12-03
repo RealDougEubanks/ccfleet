@@ -4,6 +4,9 @@
   "description": "Self-hosted web dashboard for managing Claude Code CLI sessions across git projects.",
   "private": true,
   "main": "server.js",
+  "bin": {
+    "ccfleet-mcp": "bin/ccfleet-mcp.js"
+  },
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
