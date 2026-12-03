@@ -23,6 +23,7 @@ const state = {
   openMenu: null,
   renderPending: false,
   query: '',
+  detail: null,
 };
 
 // Last status this browser saw per clone, so a toast fires once per change
@@ -32,6 +33,8 @@ const cloneSeen = new Map();
 const $ = (id) => document.getElementById(id);
 
 const el = {
+  listView: $('list-view'),
+  detailView: $('detail-view'),
   rootSwitcher: $('root-switcher'),
   active: $('active-sessions'),
   activeEmpty: $('active-empty'),
@@ -264,7 +267,9 @@ function memLevel(mem) {
 
 function fmtBytes(bytes) {
   const gb = bytes / (1024 ** 3);
-  return gb >= 1 ? `${gb.toFixed(1)}GB` : `${(bytes / (1024 ** 2)).toFixed(0)}MB`;
+  if (gb >= 1) return `${gb.toFixed(1)}GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / (1024 ** 2)).toFixed(0)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 
 async function refreshResources() {
@@ -337,6 +342,7 @@ async function refresh() {
     // A config reload elsewhere can add roots; pick them up when they appear.
     if (state.projects.some((p) => !rootByKey(p.root))) await refreshRoots();
     render();
+    if (state.detail) await refreshDetail();
     el.lastRefreshed.textContent = `last refreshed ${new Date().toLocaleTimeString()}`;
   } catch (err) {
     showToast(err.message, 'error');
@@ -366,11 +372,19 @@ function projectNameNode(name) {
   return span;
 }
 
-// The status dot travels with the name when a long name wraps.
-function nameWithDot(name, status) {
+// The status dot travels with the name when a long name wraps. With a
+// project, the name links to its detail page.
+function nameWithDot(name, status, project) {
   const wrap = elem('span', 'name-with-dot');
   if (status) wrap.append(elem('span', `dot ${status}`));
-  wrap.append(projectNameNode(name));
+  if (project) {
+    const link = elem('a', 'project-link');
+    link.href = detailHash(project);
+    link.append(projectNameNode(name));
+    wrap.append(link);
+  } else {
+    wrap.append(projectNameNode(name));
+  }
   return wrap;
 }
 
@@ -525,7 +539,7 @@ function renderSessionRow(s) {
   const project = projectFromSession(s);
   const main = elem('div', 'row-main');
   main.append(
-    nameWithDot(s.project_name, s.ui),
+    nameWithDot(s.project_name, s.ui, project),
     elem('span', `status-badge ${s.ui}`, STATUS_LABEL[s.ui]),
     ...nameBadges(project),
     elem('span', 'row-meta', sessionMeta(s, s.ui)),
@@ -750,7 +764,7 @@ function renderProjectRow(p, showRoot) {
 
   const main = elem('div', 'row-main');
   if (showRoot) main.append(renderRootChip(p.root));
-  main.append(nameWithDot(p.name, null), ...nameBadges(p));
+  main.append(nameWithDot(p.name, null, p), ...nameBadges(p));
   const line = elem('div', 'session-line');
   line.append(main, actions);
   const li = elem('li', 'project-row');
@@ -1190,6 +1204,373 @@ el.cloneForm.addEventListener('submit', async (e) => {
   }
 });
 
+// ---- project detail ----
+
+const ACTIVITY_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'tools', label: 'Tools' },
+  { key: 'agents', label: 'Agents' },
+  { key: 'errors', label: 'Errors' },
+];
+const KIND_LABEL = { prompt: 'you', reply: 'claude', tool: 'tool', agent: 'agent', error: 'error' };
+const MAX_HASH_PART = 200;
+
+function detailHash(project) {
+  return `#/p/${encodeURIComponent(project.root)}/${encodeURIComponent(project.name)}`;
+}
+
+function parseHash(hash) {
+  const m = hash.match(/^#\/p\/([^/]{1,200})\/([^/]{1,200})$/);
+  if (!m) return null;
+  try {
+    const root = decodeURIComponent(m[1]);
+    const name = decodeURIComponent(m[2]);
+    if (!root || !name || root.length > MAX_HASH_PART || name.length > MAX_HASH_PART) return null;
+    return { root, name };
+  } catch {
+    return null;
+  }
+}
+
+function route() {
+  const target = parseHash(window.location.hash);
+  const same = target && state.detail && state.detail.root === target.root && state.detail.name === target.name;
+  if (!same) {
+    state.detail = target ? { ...target, data: null, error: null, filter: 'all', expanded: new Set(), loading: false } : null;
+  }
+  el.listView.hidden = Boolean(target);
+  el.detailView.hidden = !target;
+  if (!target) {
+    document.title = 'ccfleet';
+    el.detailView.replaceChildren();
+    return;
+  }
+  if (!same) {
+    window.scrollTo(0, 0);
+    renderDetail();
+    refreshDetail();
+  }
+}
+
+async function refreshDetail() {
+  const d = state.detail;
+  if (!d || d.loading) return;
+  d.loading = true;
+  try {
+    const data = await api(projectUrl(d, 'detail'));
+    if (state.detail !== d) return;
+    d.data = data;
+    d.error = null;
+  } catch (err) {
+    if (state.detail !== d) return;
+    d.error = err.message;
+  } finally {
+    d.loading = false;
+  }
+  renderDetail();
+}
+
+function fmtTokens(n) {
+  if (!Number.isFinite(n)) return '–';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(n);
+}
+
+function fmtClock(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return sameDay ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+function ago(iso) {
+  const d = duration(iso);
+  if (!d) return '';
+  return d === 'under a minute' ? 'just now' : `${d} ago`;
+}
+
+function button(label, className, onClick) {
+  const b = elem('button', className, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// Rebuilding the page every poll would drop keyboard focus; put it back on
+// the control with the same key.
+function focusKey(node, key) {
+  node.dataset.fkey = key;
+  return node;
+}
+
+function panel(title, ...children) {
+  const sec = elem('section', 'detail-panel');
+  const h = elem('h3', null, title);
+  sec.append(h, ...children.filter(Boolean));
+  return sec;
+}
+
+function renderDetail() {
+  const d = state.detail;
+  if (!d) return;
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fkey : null;
+
+  const back = elem('a', 'back-link', '← All projects');
+  back.href = '#/';
+  const nodes = [back];
+
+  if (!d.data) {
+    if (d.error) {
+      nodes.push(elem('h2', null, d.name), elem('p', 'dialog-error', d.error));
+    } else {
+      nodes.push(elem('h2', null, d.name), elem('p', 'empty', 'Loading…'));
+    }
+    el.detailView.replaceChildren(...nodes);
+    document.title = `${d.name} · ccfleet`;
+    return;
+  }
+
+  const data = d.data;
+  const project = data.project;
+  const session = data.session ? { ...data.session, project_name: project.name, root: project.root, key: project.key } : null;
+  const status = session ? sessionStatus(session) : null;
+  document.title = `${status === 'needs' ? '● ' : ''}${project.name} · ccfleet`;
+
+  nodes.push(renderDetailHead(project, session, status, data));
+  if (d.error) nodes.push(elem('p', 'dialog-error', `Could not refresh: ${d.error}`));
+  if (status === 'needs') {
+    const banner = elem('p', 'needs-banner');
+    banner.setAttribute('role', 'status');
+    banner.append(elem('span', 'dot needs'), elem('strong', null, 'Waiting on you. '),
+      document.createTextNode(session.activity.detail || 'Claude is asking a question in the session.'));
+    nodes.push(banner);
+  }
+  nodes.push(renderTiles(data));
+
+  const grid = elem('div', 'detail-grid');
+  const left = elem('div', 'detail-col');
+  const right = elem('div', 'detail-col');
+  left.append(renderActivity(data, d), renderAgents(data, d));
+  right.append(renderFiles(data), renderConversations(data));
+  grid.append(left, right);
+  nodes.push(grid);
+
+  el.detailView.replaceChildren(...nodes);
+  if (focused) {
+    const again = el.detailView.querySelector(`[data-fkey="${CSS.escape(focused)}"]`);
+    if (again) again.focus();
+  }
+}
+
+function renderDetailHead(project, session, status, data) {
+  const head = elem('div', 'detail-head');
+  const titleRow = elem('div', 'detail-title');
+  if (isMultiRoot()) titleRow.append(renderRootChip(project.root));
+  const h2 = elem('h2');
+  h2.append(nameWithDot(project.name, status));
+  titleRow.append(h2);
+  if (status) titleRow.append(elem('span', `status-badge ${status}`, STATUS_LABEL[status]));
+  else titleRow.append(elem('span', 'status-badge', 'no session'));
+  titleRow.append(...nameBadges(project));
+
+  const conv = data.conversation;
+  const info = elem('div', 'detail-info');
+  if (conv && conv.title) info.append(elem('p', 'detail-subtitle', conv.title));
+  const meta = [];
+  if (session) meta.push(sessionMeta(session, status));
+  const model = (conv && conv.model) || data.settings.model;
+  if (model) meta.push(model);
+  if (data.settings.effort) meta.push(`effort ${data.settings.effort}`);
+  if (conv && conv.permission_mode) meta.push(conv.permission_mode === 'bypassPermissions' ? 'prompts off' : conv.permission_mode);
+  if (data.files && data.files.branch) meta.push(data.files.branch);
+  if (session) meta.push(`session up ${duration(session.started_at) || '–'}`);
+  info.append(elem('p', 'row-meta', meta.filter(Boolean).join(' · ')));
+  if (conv && conv.pr_links.length) {
+    const prs = elem('p', 'row-meta pr-links');
+    prs.append(document.createTextNode('PRs: '));
+    for (const pr of conv.pr_links) {
+      if (!/^https:\/\//i.test(pr.url)) continue;
+      const a = elem('a', null, pr.number ? `#${pr.number}` : 'link');
+      a.href = pr.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      prs.append(a, document.createTextNode(' '));
+    }
+    info.append(prs);
+  }
+
+  const actions = elem('div', 'detail-actions');
+  if (session) {
+    actions.append(focusKey(button('Open', 'primary', () => {
+      const u = state.config.remote_control_url;
+      if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
+    }), 'open'));
+    if (state.config.ttyd_url) actions.append(focusKey(button('Attach terminal', null, openTerminal), 'attach'));
+  } else {
+    const start = button('Start session', 'primary', () => startSession(project, start));
+    start.disabled = project.session_conflict;
+    actions.append(focusKey(start, 'start'));
+  }
+  actions.append(
+    focusKey(button(hasOverrides(project) ? 'Settings •' : 'Settings', null, () => openSettings(project)), 'settings'),
+    focusKey(button('Edit .env', null, () => openEnvEditor(project)), 'env'),
+  );
+  if (session) actions.append(focusKey(button('Kill session', 'danger', () => killSession(session)), 'kill'));
+
+  head.append(titleRow, info, actions);
+  return head;
+}
+
+function tile(label, value, sub, level) {
+  const t = elem('div', `tile${level ? ` ${level}` : ''}`);
+  t.append(elem('div', 'tile-label', label), elem('div', 'tile-value', value));
+  if (sub) t.append(elem('div', 'tile-sub', sub));
+  return t;
+}
+
+function renderTiles(data) {
+  const tiles = elem('div', 'tiles');
+  const u = data.usage;
+  if (u) {
+    const input = u.input_tokens + u.cache_read_tokens + u.cache_creation_tokens;
+    const sub = `${fmtTokens(u.output_tokens)} out · ${fmtTokens(u.cache_read_tokens)} from cache${u.partial ? ' · recent part only' : ''}`;
+    tiles.append(tile('Tokens this conversation', `${fmtTokens(input)} in`, sub));
+  } else {
+    tiles.append(tile('Tokens this conversation', '–', 'No conversation yet'));
+  }
+  const plan = data.session && data.session.activity && data.session.activity.plan;
+  if (plan) {
+    const parts = [];
+    if (plan.five_hour_pct !== null) parts.push(`5h ${plan.five_hour_pct}%`);
+    if (plan.seven_day_pct !== null) parts.push(`7d ${plan.seven_day_pct}%`);
+    const worst = Math.max(plan.five_hour_pct || 0, plan.seven_day_pct || 0);
+    tiles.append(tile('Plan usage', parts.join(' · '), 'From Claude\'s status line, account-wide', statLevel(worst)));
+  }
+  const proc = data.resources.process;
+  tiles.append(proc
+    ? tile('CPU', `${proc.cpu_pct}%`, `${proc.processes} ${proc.processes === 1 ? 'process' : 'processes'} in the session`)
+    : tile('CPU', '–', data.session ? 'Unavailable' : 'No session'));
+  tiles.append(proc ? tile('Memory', fmtBytes(proc.rss_bytes), 'Resident, whole session') : tile('Memory', '–', data.session ? 'Unavailable' : 'No session'));
+  const disk = data.resources.disk;
+  let diskSub = 'Measuring…';
+  if (disk.measured_at) diskSub = `Measured ${ago(disk.measured_at)}`;
+  else if (!disk.measuring) diskSub = 'Unavailable';
+  tiles.append(tile('Disk', disk.bytes !== null ? fmtBytes(disk.bytes) : '–', diskSub));
+  return tiles;
+}
+
+function activityMatches(e, filter) {
+  if (filter === 'tools') return e.kind === 'tool';
+  if (filter === 'agents') return e.kind === 'agent' || e.who !== 'main';
+  if (filter === 'errors') return e.kind === 'error';
+  return true;
+}
+
+function renderActivity(data, d) {
+  const pills = elem('div', 'pill-group');
+  pills.setAttribute('role', 'group');
+  pills.setAttribute('aria-label', 'Filter activity');
+  for (const f of ACTIVITY_FILTERS) {
+    const b = button(f.label, null, () => { d.filter = f.key; renderDetail(); });
+    b.setAttribute('aria-pressed', String(d.filter === f.key));
+    if (f.key !== 'all') b.append(elem('span', 'count', String(data.timeline.filter((e) => activityMatches(e, f.key)).length)));
+    pills.append(focusKey(b, `filter:${f.key}`));
+  }
+  const events = data.timeline.filter((e) => activityMatches(e, d.filter));
+  const list = elem('ol', 'timeline');
+  for (const e of events) {
+    const li = elem('li', `event ${e.kind}`);
+    const time = elem('time', 'event-time', fmtClock(e.at));
+    time.dateTime = e.at;
+    const who = e.who !== 'main' ? elem('span', 'event-who', e.who) : null;
+    li.append(time, elem('span', `kind-badge ${e.kind}`, KIND_LABEL[e.kind] || e.kind));
+    if (who) li.append(who);
+    li.append(elem('span', 'event-text', e.text));
+    list.append(li);
+  }
+  const empty = events.length ? null : elem('p', 'empty', data.conversation ? 'Nothing here yet.' : 'No conversation in this project yet.');
+  const sec = panel('Activity', pills, events.length ? list : null, empty);
+  sec.classList.add('activity-panel');
+  return sec;
+}
+
+function renderAgents(data, d) {
+  if (!data.agents.length) return panel('Agents', elem('p', 'empty', 'No subagents in this conversation.'));
+  const list = elem('ul', 'agent-list');
+  for (const a of data.agents) {
+    const open = d.expanded.has(a.id);
+    const li = elem('li', `agent ${a.status}`);
+    const toggle = button('', 'agent-toggle', () => {
+      if (open) d.expanded.delete(a.id);
+      else d.expanded.add(a.id);
+      renderDetail();
+    });
+    toggle.setAttribute('aria-expanded', String(open));
+    const top = elem('span', 'agent-top');
+    top.append(elem('span', 'chevron'), elem('strong', null, a.name));
+    if (a.type && a.type !== a.name) top.append(elem('span', 'row-meta', a.type));
+    top.append(elem('span', `status-badge ${a.status === 'running' ? 'working' : ''}`, a.status));
+    toggle.append(top);
+    if (a.description) toggle.append(elem('span', 'agent-desc', a.description));
+    const stats = [`${a.tool_calls} tool calls`, `${fmtTokens(a.tokens.input)} in / ${fmtTokens(a.tokens.output)} out`];
+    if (a.errors) stats.push(`${a.errors} errors`);
+    if (a.last_at) stats.push(ago(a.last_at));
+    toggle.append(elem('span', 'row-meta', stats.join(' · ')));
+    li.append(focusKey(toggle, `agent:${a.id}`));
+    if (open) {
+      const steps = elem('ol', 'timeline steps');
+      for (const s of a.steps) {
+        const step = elem('li', `event ${s.kind}`);
+        const time = elem('time', 'event-time', fmtClock(s.at));
+        time.dateTime = s.at || '';
+        step.append(time, elem('span', `kind-badge ${s.kind}`, KIND_LABEL[s.kind] || s.kind), elem('span', 'event-text', s.text));
+        steps.append(step);
+      }
+      li.append(a.steps.length ? steps : elem('p', 'empty', 'No tool calls yet.'));
+    }
+    list.append(li);
+  }
+  return panel(`Agents (${data.agents.length})`, list);
+}
+
+function renderFiles(data) {
+  const f = data.files;
+  if (!f) return panel('Files changed', elem('p', 'empty', 'Git status unavailable.'));
+  if (!f.total) return panel('Files changed', elem('p', 'empty', `Working tree clean${f.branch ? ` on ${f.branch}` : ''}.`));
+  const list = elem('ul', 'file-list');
+  for (const file of f.files) {
+    const li = elem('li', 'file-row');
+    const code = elem('span', 'file-status', file.status);
+    code.title = file.status === '??' ? 'untracked' : `git status ${file.status}`;
+    li.append(code, elem('span', 'file-path', file.path));
+    if (file.added !== null || file.removed !== null) {
+      const n = elem('span', 'file-stat');
+      n.append(elem('span', 'added', `+${file.added ?? 0}`), elem('span', 'removed', `−${file.removed ?? 0}`));
+      li.append(n);
+    }
+    list.append(li);
+  }
+  const more = f.total > f.files.length ? elem('p', 'empty', `and ${f.total - f.files.length} more`) : null;
+  return panel(`Files changed (${f.total})`, list, more);
+}
+
+function renderConversations(data) {
+  if (!data.conversations.length) return panel('Conversations', elem('p', 'empty', 'None yet. Starting a session begins one.'));
+  const list = elem('ul', 'conv-list');
+  for (const c of data.conversations) {
+    const li = elem('li', `conv-row${c.current ? ' current' : ''}`);
+    li.append(elem('span', 'conv-title', c.title || 'Untitled conversation'));
+    const meta = [ago(c.last_at), fmtBytes(c.size_bytes)];
+    li.append(elem('span', 'row-meta', meta.filter(Boolean).join(' · ')));
+    if (c.current) li.append(elem('span', 'badge boot', 'resumes with --continue'));
+    list.append(li);
+  }
+  return panel('Conversations', list);
+}
+
 // ---- system ----
 
 el.refresh.addEventListener('click', async () => {
@@ -1228,6 +1609,10 @@ el.projectSearch.addEventListener('input', () => {
   state.collapsed = loadCollapsed();
   if (state.rootFilter !== 'all') state.openRoot = state.rootFilter;
   await Promise.all([loadConfig(), refreshRoots()]);
+  window.addEventListener('hashchange', route);
+  route();
   await Promise.all([refresh(), refreshResources()]);
-  setInterval(refresh, POLL_MS);
+  // A hidden tab has nobody to show changes to.
+  setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 })();

@@ -21,6 +21,7 @@ const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
 const { parsePane } = require('./lib/paneState');
+const projectDetail = require('./lib/projectDetail');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
@@ -515,6 +516,46 @@ app.get('/api/status/:session_name', async (req, res, next) => {
       status: session.status,
     });
   } catch (err) {
+    next(err);
+  }
+});
+
+// Everything the project detail page shows. Read-only: it never touches the
+// session or the repo, and transcript text it returns is never logged.
+app.get('/api/projects/:project_name/detail', async (req, res, next) => {
+  try {
+    const project = projectFromParams(req);
+    if (!(await projectExistsOnDisk(project))) {
+      return res.status(404).json({ error: 'project not found' });
+    }
+    const { projects } = await listAllProjects(getRoots());
+    const listed = projects.find((p) => p.key === project.key);
+    const conflict = Boolean(listed && listed.session_conflict);
+    // A session name shared by two projects can't be attributed to this one.
+    const session = conflict ? null : await tmux.getSession(project.sessionName);
+    if (session) session.activity = await sessionActivity(session);
+    const panePid = session && session.status === 'active'
+      ? await tmux.panePid(project.sessionName).catch((err) => {
+        logger.debug({ event: 'pane_pid_failed', session_name: project.sessionName, code: err.code }, 'could not read pane pid');
+        return null;
+      })
+      : null;
+    const [overrides, remoteControlName, detail] = await Promise.all([
+      tmux.effectiveOverrides(project),
+      tmux.remoteControlNameFor(project).catch(() => null),
+      projectDetail.buildDetail(project, { sessionRunning: Boolean(session), panePid, logger }),
+    ]);
+    res.json({
+      project: { name: project.name, root: project.root.key, key: project.key, session_name: project.sessionName, session_conflict: conflict },
+      session,
+      settings: { ...globalClaudeSettings(), ...overrides },
+      overrides,
+      remote_control_name: remoteControlName,
+      ...detail,
+    });
+  } catch (err) {
+    if (sendLookupError(res, err)) return;
+    if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
   }
 });

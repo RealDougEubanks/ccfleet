@@ -365,6 +365,35 @@ Lists clone jobs: running ones, plus finished or failed ones for 15 minutes afte
 
 `status` is `cloning`, `done`, or `failed`.
 
+### `GET /api/projects/:project_name/detail`
+
+Everything the project detail page shows, for one project (`?root=` as for other project routes). Read-only: it never changes the session, the repo or Claude's files. 400 for an invalid name or root, 404 when the folder is gone.
+
+**Response (abridged):**
+```json
+{
+  "project": { "name": "app", "root": "default", "key": "default/app", "session_name": "app", "session_conflict": false },
+  "session": { "status": "active", "started_at": "…", "last_activity_at": "…", "activity": { "state": "working", "detail": "…", "plan": { "five_hour_pct": 9, "seven_day_pct": 14 } } },
+  "settings": { "model": "claude-opus-5-5", "effort": "medium", "skip_permissions": false },
+  "overrides": {},
+  "remote_control_name": "Host-app",
+  "conversation": { "id": "uuid", "title": "…", "started_at": "…", "last_at": "…", "model": "…", "permission_mode": "default", "last_prompt": "…", "pr_links": [{ "number": 12, "url": "https://…" }], "tool_calls": 40, "errors": 2 },
+  "usage": { "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_creation_tokens": 0, "partial": false },
+  "agents": [{ "id": "a1", "name": "…", "type": "Explore", "description": "…", "model": "…", "status": "running|finished|stopped", "tool_calls": 3, "errors": 0, "last_action": "…", "steps": [], "tokens": { "input": 0, "output": 0 } }],
+  "timeline": [{ "at": "…", "kind": "prompt|reply|tool|agent|error", "text": "…", "who": "main" }],
+  "files": { "branch": "main", "total": 3, "files": [{ "path": "lib/a.js", "status": "M", "added": 3, "removed": 1 }] },
+  "resources": { "process": { "cpu_pct": 4.2, "rss_bytes": 0, "processes": 3 }, "disk": { "bytes": 0, "measured_at": "…", "measuring": false } },
+  "conversations": [{ "id": "uuid", "title": "…", "last_at": "…", "size_bytes": 0, "current": true }]
+}
+```
+
+- `session` is `null` when no session is running or the session name clashes with another project. `conversation` and `usage` are `null` before the first conversation.
+- Conversation data comes from Claude Code's session files in `~/.claude/projects/<encoded path>/`. The current conversation is the newest file, the one `claude --continue` opens. Tool calls are shown as a short label (the Bash description, a file path, a search pattern), never their full input. Text fields are stripped of control characters and capped at 200 characters. The timeline holds the newest 60 events: the main conversation plus the steps of running subagents.
+- `usage.partial` is true when the transcript is over 64 MB and only its last 8 MB were read.
+- `files` lists up to 50 entries from `git status`, with line counts from `git diff --numstat HEAD`. `null` if git fails.
+- `resources.process` sums CPU and resident memory over the pane's process tree (`ps`); `null` without a running session. `resources.disk` is `du -sk` of the folder, run in the background at most every 10 minutes; `bytes` is `null` until the first run finishes.
+- Each part fails on its own and comes back `null` (or empty), logged at debug level with no content.
+
 ### `GET /healthz`
 
 Liveness probe. Returns `200 {"status":"ok"}` whenever the process is up. No auth required.
@@ -444,6 +473,16 @@ Single-page app. Three sections, top to bottom:
 - **Root settings** edits the display name and root defaults; the folder is shown read-only. Project Settings Default labels name their source, e.g. "Default (high, from Client 1)".
 - Projects with `session_conflict` show a **name clash** badge and a disabled Start session button.
 - Running clones appear at the top of the list with a **cloning…** badge and their URL. Failed clones show **clone failed** and git's error until the job expires. A toast reports when a clone started from this page finishes or fails.
+
+### Project Detail
+- Project names in both sections link to `#/p/<root>/<name>`, which replaces the lists with the project's detail page; **← All projects** or the browser's Back returns. The page polls `GET /api/projects/:name/detail` with the rest of the dashboard every 5 seconds, and nothing polls while the tab is hidden.
+- Header: root chip, name, status badge and the usual badges; the conversation title; a line with what claude is doing, model, effort, permission mode, branch and session uptime; PR links the conversation opened. Buttons: **Open**, **Attach terminal**, **Settings**, **Edit .env**, **Kill session**, or **Start session** when none is running.
+- A banner with the pending question when the session needs input.
+- Tiles: tokens in this conversation (input including cache, output, cache reads), plan usage (only when Claude's status line shows it, labelled as account-wide), CPU, memory and disk.
+- Activity: the timeline with All, Tools, Agents and Errors filters and a count on each.
+- Agents: one row per subagent with type, status, task, tool calls, tokens and age; selecting a row shows its last six steps.
+- Files changed and Conversations (the one `--continue` opens is marked).
+- Rebuilding the page on each poll keeps keyboard focus on the same control. Two columns above 820px, one below.
 
 ### Mobile Layout
 - Single column always — no responsive tricks needed

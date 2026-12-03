@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { MAX_DETAIL_LENGTH, parsePane } = require('../lib/paneState');
 
 const RULE = '────────────────────────────────────────';
+const PLAN = { five_hour_pct: null, seven_day_pct: 10 };
 const FOOTER = '  ⏵⏵ bypass permissions on (shift+tab to cycle)';
 
 function pane(...body) {
@@ -12,12 +13,12 @@ function pane(...body) {
 }
 
 test('parsePane reports a fresh session as idle with no detail', () => {
-  assert.deepEqual(parsePane(pane('  https://claude.ai/code/session_abc')), { state: 'idle', detail: null, done_at: null });
+  assert.deepEqual(parsePane(pane('  https://claude.ai/code/session_abc')), { state: 'idle', detail: null, done_at: null, plan: PLAN });
 });
 
 test('parsePane reports a finished turn as idle with the time it finished', () => {
   const result = parsePane(pane('✻ Brewed for 6m 37s · done 5:21 PM', '  new task? /clear to save 159k tokens'));
-  assert.deepEqual(result, { state: 'idle', detail: null, done_at: '5:21 PM' });
+  assert.deepEqual(result, { state: 'idle', detail: null, done_at: '5:21 PM', plan: PLAN });
 });
 
 test('parsePane reports a working session and the spinner line', () => {
@@ -28,12 +29,14 @@ test('parsePane reports a working session and the spinner line', () => {
     '  Opus 5.5 · 5h 5% · 7d 13%',
     `${FOOTER} · esc to interrupt`,
   ].join('\n');
-  assert.deepEqual(parsePane(text), { state: 'working', detail: 'Churning… (2m 3s · ↓ 1.2k tokens)', done_at: null });
+  assert.deepEqual(parsePane(text), {
+    state: 'working', detail: 'Churning… (2m 3s · ↓ 1.2k tokens)', done_at: null, plan: { five_hour_pct: 5, seven_day_pct: 13 },
+  });
 });
 
 test('parsePane ignores an old done line while working', () => {
   const text = ['✻ Cooked for 38s · done 1:49 AM', `${FOOTER} · esc to interrupt`].join('\n');
-  assert.deepEqual(parsePane(text), { state: 'working', detail: null, done_at: null });
+  assert.deepEqual(parsePane(text), { state: 'working', detail: null, done_at: null, plan: null });
 });
 
 test('parsePane reports permission prompts as needing input', () => {
@@ -44,7 +47,7 @@ test('parsePane reports permission prompts as needing input', () => {
     '   2. Yes, and don\'t ask again for git push commands',
     '   3. No, and tell Claude what to do differently (esc)',
   ].join('\n');
-  assert.deepEqual(parsePane(text), { state: 'needs_input', detail: 'Do you want to proceed?', done_at: null });
+  assert.deepEqual(parsePane(text), { state: 'needs_input', detail: 'Do you want to proceed?', done_at: null, plan: null });
 });
 
 test('parsePane reports plan approval and multiple-choice questions as needing input', () => {
@@ -58,7 +61,7 @@ test('parsePane prefers needs input over working when both show', () => {
 
 test('parsePane handles empty and non-string input', () => {
   for (const bad of ['', null, undefined, 42, {}]) {
-    assert.deepEqual(parsePane(bad), { state: 'idle', detail: null, done_at: null });
+    assert.deepEqual(parsePane(bad), { state: 'idle', detail: null, done_at: null, plan: null });
   }
 });
 
@@ -69,4 +72,10 @@ test('parsePane strips control characters and bounds the detail length', () => {
   assert.ok(detail.endsWith('…'));
   // eslint-disable-next-line no-control-regex -- matching control characters is the point
   assert.doesNotMatch(detail, /[\u0000-\u001f\u007f\u202e]/);
+});
+
+test('parsePane reads plan usage from the status line when it is shown', () => {
+  assert.deepEqual(parsePane(pane('✻ Brewed for 1s · done 5:21 PM')).plan, { five_hour_pct: null, seven_day_pct: 10 });
+  assert.equal(parsePane('  Opus 5.5\n' + FOOTER).plan, null);
+  assert.deepEqual(parsePane('  Opus 5.5 · 5h 250% · 7d 3%').plan, { five_hour_pct: 100, seven_day_pct: 3 });
 });

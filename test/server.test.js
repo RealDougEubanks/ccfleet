@@ -995,3 +995,35 @@ test('GET /api/system/resources uses the next root when the first is unreadable'
   assert.equal(res.status, 200);
   assert.ok((await res.json()).disk.total > 0);
 });
+
+// ---- project detail -----------------------------------------------------------
+
+test('GET /api/projects/:name/detail rejects invalid names and roots', async () => {
+  assert.equal((await get('/api/projects/..%2Fetc/detail')).status, 400);
+  assert.equal((await get('/api/projects/ok/detail?root=a&root=b')).status, 400);
+});
+
+test('GET /api/projects/:name/detail returns 404 for a missing project', async () => {
+  assert.equal((await get('/api/projects/no-such-project/detail')).status, 404);
+});
+
+test('GET /api/projects/:name/detail works for a project with no session or history', async () => {
+  const dir = path.join(tmpGitRoot, 'detailproj');
+  await fs.mkdir(path.join(dir, '.git'), { recursive: true });
+  try {
+    const res = await get('/api/projects/detailproj/detail');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    const body = await res.json();
+    assert.equal(body.project.name, 'detailproj');
+    assert.equal(body.session, null);
+    assert.equal(body.conversation, null);
+    assert.deepEqual(body.agents, []);
+    assert.deepEqual(body.conversations, []);
+    assert.deepEqual(body.timeline, []);
+    assert.equal(body.resources.process, null);
+    assert.ok(typeof body.settings.model === 'string');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

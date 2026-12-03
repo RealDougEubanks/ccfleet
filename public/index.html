@@ -21,52 +21,55 @@
     </header>
 
     <main>
-      <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
+      <div id="detail-view" class="detail-view" hidden></div>
+      <div id="list-view">
+        <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
 
-      <section aria-labelledby="active-heading">
-        <div class="section-head">
-          <h2 id="active-heading">Active sessions</h2>
-          <div id="status-filter" class="pill-group" role="group" aria-label="Filter by status" hidden></div>
-        </div>
-        <p id="needs-banner" class="needs-banner" role="status" hidden></p>
-        <div id="active-sessions"></div>
-        <p id="active-empty" class="empty" hidden>No active sessions.</p>
-      </section>
-
-      <section aria-labelledby="start-heading">
-        <div class="section-head">
-          <h2 id="start-heading">Start a session</h2>
-          <div class="section-actions">
-            <button id="btn-new-repo" type="button">New repo</button>
-            <button id="btn-clone-repo" type="button">Clone repo</button>
+        <section aria-labelledby="active-heading">
+          <div class="section-head">
+            <h2 id="active-heading">Active sessions</h2>
+            <div id="status-filter" class="pill-group" role="group" aria-label="Filter by status" hidden></div>
           </div>
-        </div>
-        <label class="search" for="project-search">
-          <span class="visually-hidden">Find a project</span>
-          <input id="project-search" type="search" maxlength="100" placeholder="Find a project to start…" autocomplete="off" spellcheck="false" />
-        </label>
-        <div id="start-projects"></div>
-        <p id="start-empty" class="empty" hidden></p>
-      </section>
+          <p id="needs-banner" class="needs-banner" role="status" hidden></p>
+          <div id="active-sessions"></div>
+          <p id="active-empty" class="empty" hidden>No active sessions.</p>
+        </section>
 
-      <section aria-labelledby="system-heading">
-        <h2 id="system-heading">System</h2>
-        <div class="card system-card">
-          <div class="system-row">
-            <span>ccfleet</span>
-            <div class="card-actions">
-              <button id="btn-reload" type="button">Reload config</button>
-              <button id="btn-restart-ccfleet" type="button" class="danger">Restart</button>
+        <section aria-labelledby="start-heading">
+          <div class="section-head">
+            <h2 id="start-heading">Start a session</h2>
+            <div class="section-actions">
+              <button id="btn-new-repo" type="button">New repo</button>
+              <button id="btn-clone-repo" type="button">Clone repo</button>
             </div>
           </div>
-          <div class="system-row" id="ttyd-row" hidden>
-            <span>ttyd</span>
-            <div class="card-actions">
-              <button id="btn-restart-ttyd" type="button" class="danger">Restart</button>
+          <label class="search" for="project-search">
+            <span class="visually-hidden">Find a project</span>
+            <input id="project-search" type="search" maxlength="100" placeholder="Find a project to start…" autocomplete="off" spellcheck="false" />
+          </label>
+          <div id="start-projects"></div>
+          <p id="start-empty" class="empty" hidden></p>
+        </section>
+
+        <section aria-labelledby="system-heading">
+          <h2 id="system-heading">System</h2>
+          <div class="card system-card">
+            <div class="system-row">
+              <span>ccfleet</span>
+              <div class="card-actions">
+                <button id="btn-reload" type="button">Reload config</button>
+                <button id="btn-restart-ccfleet" type="button" class="danger">Restart</button>
+              </div>
+            </div>
+            <div class="system-row" id="ttyd-row" hidden>
+              <span>ttyd</span>
+              <div class="card-actions">
+                <button id="btn-restart-ttyd" type="button" class="danger">Restart</button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

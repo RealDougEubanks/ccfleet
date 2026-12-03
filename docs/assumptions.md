@@ -203,3 +203,11 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** Pane text works for every running session today, with no change to the user's Claude settings and nothing to install per project. It costs one `tmux capture-pane` per session per poll, which is a few milliseconds each. Claude Code's screen isn't a documented interface, so the parser matches loosely (the "esc to interrupt" footer, permission and choice prompts, the "done" line after a turn), reads anything else as idle rather than guessing, strips control characters, and caps the detail line at 160 characters. Pane text can include prompt content, so it goes only to the dashboard and is never logged. Hooks remain the better long-term source and the project detail page will need them; if they're added, they should replace this parser rather than run alongside it.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-02
+
+---
+
+- **Assumption:** The project detail page reads Claude Code's session files under `~/.claude/projects/` directly, read-only, and returns only short labels and capped text from them.
+- **Why:** These files are the only record of a conversation's tokens, tool calls and subagents that exists without installing hooks in every project. Their format is undocumented, so every field is optional, unknown records are skipped, and lines over 2 MB are skipped. Transcripts can reach tens of megabytes, so each file is read once and then only from where the last read stopped, with at most 64 files cached; a file over 64 MB is read from its last 8 MB and its token totals are marked partial. The files hold prompts, replies and tool input, some of which may be sensitive. ccfleet returns tool calls only as a label (Bash's description, a path relative to the project, a search pattern), strips control characters, caps every string at 200 characters, sends it only to the authenticated dashboard with `Cache-Control: private, no-store`, and never logs any of it; failures are logged by error code only. Plan usage on that page is parsed from Claude's own status line on screen and labelled as such, not fetched from any endpoint.
+- **How to apply:** Anything new read from these files must go through `lib/transcript.js` with the same caps, and must not be logged.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-02
