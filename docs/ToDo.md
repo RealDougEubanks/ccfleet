@@ -10,7 +10,7 @@
 - [x] **Terminal preview on the detail page** — done.
 - [x] **PR and CI status on the detail page** — done, via `gh` on the ccfleet host.
 - [x] **Restart a session if it dies** — done: opt-in per project in Settings, with backoff and a crash-loop limit; a ccfleet Kill is never undone. A session stopped outside ccfleet (`tmux kill-session`, `/exit`) is treated as a crash.
-- [ ] **Multi-machine view** — one dashboard showing the Claude sessions on other hosts too, including hosts that run a single Remote Control session in tmux today. Each host keeps its own auth; decide between a small ccfleet agent on each host and SSH from the main instance.
+- [x] **Multi-machine view** — done as peers: each host runs ccfleet, and one dashboard reads the others' `/api/sessions` server-side (`CCFLEET_PEERS`). Read-only for now; starting or stopping a peer's sessions happens on its own dashboard (the **Dashboard** link). Hand-started Claude sessions in tmux are listed too.
 - [ ] **iOS app** — native SwiftUI client for the ccfleet API, following Apple's HIG. Per-server custom request headers (Cloudflare Access service-token `CF-Access-Client-Id` / `CF-Access-Client-Secret`, or any header) stored in the Keychain, so it works through a Cloudflare tunnel outside the VPN. Session list with status, detail page, start, kill and Open in Claude. Separate repo.
 - [ ] **Usage per session** — tokens per conversation are on the detail page. Still open: a cost estimate, and totals across conversations or days.
 - [x] **CPU, memory and disk per project** — on the detail page.

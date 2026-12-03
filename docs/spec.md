@@ -439,6 +439,23 @@ A schedule:
 - With `start_if_stopped`, a run with no session starts one (with `--continue`), waits until claude is idle, then sends.
 - Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
 
+### `GET /api/peers`
+
+Sessions on other ccfleet hosts, fetched by this server so the browser never holds the peers' credentials. Configured in `.env`:
+
+```
+CCFLEET_PEERS=studio=https://studio.example.com,linux=http://100.64.0.7:3001
+CCFLEET_PEER_HEADERS={"studio":{"CF-Access-Client-Id":"…","CF-Access-Client-Secret":"…"}}
+```
+
+Keys are lowercase, up to 24 characters. Headers are validated like the MCP bridge's. **Reload config** picks up changes; an invalid value is rejected and nothing changes.
+
+**Response:** `{ "peers": [{ "key", "url", "ok", "error": null|TIMEOUT|UNREACHABLE|AUTH|AUTH_REDIRECT|HTTP_ERROR|BAD_RESPONSE|TOO_LARGE, "sessions": [{ session_name, project_name, root, started_at, last_activity_at, activity: { state, detail }, managed }], "checked_at" }], "config_error": null }`
+
+Each peer is asked for its `/api/sessions` with a 5-second timeout. Results are cached for 4 seconds, and concurrent requests share one fetch. Peer data is validated, and strings are cleaned and length-capped. A peer that changes between reachable and unreachable is logged once per change.
+
+`GET /api/sessions` also returns `other_sessions`: tmux sessions running `claude` that don't belong to any project (started by hand), with the same `activity` field. On a host that runs one hand-started Remote Control session, install ccfleet with `GIT_ROOT` pointing anywhere and that session shows up here and on any dashboard that lists the host as a peer. `GET /api/config` adds `peers`, the number of configured peers.
+
 ### `GET /healthz`
 
 Liveness probe. Returns `200 {"status":"ok"}` whenever the process is up. No auth required.
@@ -503,6 +520,11 @@ Single-page app. Three sections, top to bottom:
   - **Kill session** — opens a confirm dialog, then `DELETE`s the session
 - The menu opens with focus on its first item, arrow keys move between items, and Escape or a click outside closes it. The 5-second refresh waits while a menu is open.
 - If no sessions are running, show a friendly empty state.
+
+### Other Machines
+- Shown when `CCFLEET_PEERS` is set. One group per peer, with its session count or the reason it can't be read, a **needs input** count, and a **Dashboard** link to that host's ccfleet.
+- Rows are read-only, with status, name, what claude is doing, and **Open** (Remote Control).
+- Active sessions also lists **Other Claude sessions in tmux** for hand-started sessions on this host.
 
 ### Start a Session
 - A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).

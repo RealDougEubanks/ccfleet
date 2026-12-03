@@ -27,6 +27,7 @@ const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
 const { renameProject } = require('./lib/rename');
 const { createWatchdog } = require('./lib/watchdog');
+const { createPeers, parsePeersConfig } = require('./lib/peers');
 const { resolveProjectIdentity } = require('./lib/git');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
@@ -72,7 +73,7 @@ process.on('uncaughtException', (err) => {
 
 // ---- mutable config — updated by POST /api/system/reload ----
 
-const RELOADABLE_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS', 'TTYD_URL', 'REMOTE_CONTROL_URL', 'LOG_LEVEL'];
+const RELOADABLE_KEYS = ['GIT_ROOT', 'CCFLEET_ROOTS', 'CCFLEET_PEERS', 'CCFLEET_PEER_HEADERS', 'TTYD_URL', 'REMOTE_CONTROL_URL', 'LOG_LEVEL'];
 
 // A bad root config in .env is rejected and the running roots are kept, so a
 // typo cannot take every project off the dashboard.
@@ -89,6 +90,14 @@ function reloadConfig() {
     // .env values, so nothing from the error is logged; the dashboard shows
     // the message from the 422 response.
     logger.error({ event: 'config_reload_rejected', code: 'ROOTS_CONFIG_INVALID' }, 'config reload rejected — nothing was changed');
+    throw err;
+  }
+  try {
+    parsePeersConfig(next.CCFLEET_PEERS || '', next.CCFLEET_PEER_HEADERS || '');
+  } catch (err) {
+    // The message can quote header values, so only the code is logged.
+    logger.error({ event: 'config_reload_rejected', code: err.code }, 'config reload rejected — nothing was changed');
+    err.code = 'ROOTS_CONFIG_INVALID';
     throw err;
   }
   Object.assign(process.env, parsed);
@@ -354,6 +363,7 @@ app.get('/api/config', (_req, res) => {
   res.json({
     remote_control_url: rawRemote,
     ttyd_url: SAFE_URL_RE.test(rawTtyd) ? rawTtyd : '',
+    peers: currentPeers().length,
   });
 });
 
@@ -448,8 +458,12 @@ app.get('/api/sessions', async (_req, res, next) => {
         const p = projectBySession.get(s.session_name);
         return { ...s, project_name: p.name, root: p.root, key: p.key, session_conflict: p.session_conflict };
       });
-    await Promise.all(sessions.map(async (s) => { s.activity = await sessionActivity(s); }));
-    res.json({ sessions });
+    // Claude sessions started by hand in tmux, not tied to a project.
+    const others = allSessions
+      .filter((s) => !projectBySession.has(s.session_name) && s.current_command === 'claude')
+      .map((s) => ({ ...s, project_name: null, root: null }));
+    await Promise.all([...sessions, ...others].map(async (s) => { s.activity = await sessionActivity(s); }));
+    res.json({ sessions, other_sessions: others });
   } catch (err) {
     next(err);
   }
@@ -784,6 +798,35 @@ app.put('/api/projects/:project_name/settings', requireJson, async (req, res, ne
     if (err.code === 'INVALID_SETTINGS') return res.status(400).json({ error: err.message });
     if (err.code === 'SETTINGS_LIMIT') return res.status(422).json({ error: err.message });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
+    next(err);
+  }
+});
+
+
+// ---- other ccfleet hosts ----
+
+let peersMemo = { raw: null, peers: [], error: null };
+
+function currentPeers() {
+  const raw = `${process.env.CCFLEET_PEERS || ''}\n${process.env.CCFLEET_PEER_HEADERS || ''}`;
+  if (raw !== peersMemo.raw) {
+    try {
+      peersMemo = { raw, peers: parsePeersConfig(process.env.CCFLEET_PEERS || '', process.env.CCFLEET_PEER_HEADERS || ''), error: null };
+    } catch (err) {
+      logger.error({ event: 'peers_config_invalid', code: err.code }, 'CCFLEET_PEERS or CCFLEET_PEER_HEADERS is invalid; no peers shown');
+      peersMemo = { raw, peers: [], error: err.message };
+    }
+  }
+  return peersMemo.peers;
+}
+
+const peers = createPeers(currentPeers, { logger });
+
+app.get('/api/peers', async (_req, res, next) => {
+  try {
+    const list = await peers.list();
+    res.json({ peers: list, config_error: peersMemo.error });
+  } catch (err) {
     next(err);
   }
 });

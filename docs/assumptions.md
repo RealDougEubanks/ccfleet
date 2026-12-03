@@ -240,3 +240,10 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** tmux can't tell ccfleet why a session ended. A Kill from the dashboard, the API or the MCP bridge is recorded before the session is stopped, so it is never undone. Stopping it any other way (`/exit`, `tmux kill-session`) gets it restarted; to stop it for good, use Kill or turn the setting off. Only sessions the watchdog has seen running are restarted, so turning the setting on never starts a session by itself. The Kill record lives in memory, and after a ccfleet restart only Start at boot decides what starts. One `tmux list-sessions` every 30 seconds runs only while at least one project has the setting on.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-03
+
+---
+
+- **Assumption:** Other machines are shown by having this ccfleet fetch each peer ccfleet's `/api/sessions`, read-only, rather than over SSH or from the browser.
+- **Why:** Each host already knows its own sessions and has its own auth. Fetching server-side keeps the peers' service tokens out of the browser, and needs nothing on the peer beyond ccfleet itself. SSH from the main host would need keys to every machine and would duplicate tmux parsing remotely. Peer responses are treated as untrusted: they are schema-checked, strings are cleaned and capped, at most 200 sessions are shown per peer, and redirects are not followed. Actions on a peer's sessions stay on that peer's dashboard for now, so one host's credentials can never kill another host's work. Peer URLs and headers come only from `.env`, which the operator controls.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03

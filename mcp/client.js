@@ -3,14 +3,10 @@
 // HTTP client for the ccfleet API, used by the MCP bridge. Every request has
 // a timeout; credentials come from the environment and are never logged.
 
+const { parseHeaderObject } = require('../lib/httpHeaders');
+
 const DEFAULT_TIMEOUT_MS = 20000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
-const MAX_HEADER_VALUE = 4096;
-const MAX_HEADERS = 20;
-// Headers the client sets itself.
-const RESERVED_HEADERS = new Set(['content-type', 'content-length', 'host', 'connection', 'transfer-encoding']);
-
 class BridgeError extends Error {
   constructor(code, message, status) {
     super(message);
@@ -36,7 +32,7 @@ function configFromEnv(env = process.env) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new BridgeError('CONFIG', 'CCFLEET_URL must use http or https');
   if (url.username || url.password) throw new BridgeError('CONFIG', 'put credentials in CCFLEET_BASIC_AUTH, not in CCFLEET_URL');
 
-  const headers = {};
+  let headers = {};
   if (env.CCFLEET_HEADERS) {
     let parsed;
     try {
@@ -44,20 +40,10 @@ function configFromEnv(env = process.env) {
     } catch {
       throw new BridgeError('CONFIG', 'CCFLEET_HEADERS must be a JSON object of header names to values');
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new BridgeError('CONFIG', 'CCFLEET_HEADERS must be a JSON object of header names to values');
-    }
-    const entries = Object.entries(parsed);
-    if (entries.length > MAX_HEADERS) throw new BridgeError('CONFIG', `CCFLEET_HEADERS may set at most ${MAX_HEADERS} headers`);
-    for (const [name, value] of entries) {
-      if (!HEADER_NAME_RE.test(name) || RESERVED_HEADERS.has(name.toLowerCase())) {
-        throw new BridgeError('CONFIG', `CCFLEET_HEADERS: header name "${name.slice(0, 64)}" is not allowed`);
-      }
-      // eslint-disable-next-line no-control-regex -- header values must not carry control characters
-      if (typeof value !== 'string' || value.length > MAX_HEADER_VALUE || /[\u0000-\u001f\u007f]/.test(value)) {
-        throw new BridgeError('CONFIG', `CCFLEET_HEADERS: value for "${name}" must be a single-line string`);
-      }
-      headers[name] = value;
+    try {
+      headers = parseHeaderObject(parsed);
+    } catch (err) {
+      throw new BridgeError('CONFIG', `CCFLEET_HEADERS: ${err.message}`);
     }
   }
   if (env.CCFLEET_BASIC_AUTH) {

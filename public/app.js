@@ -5,7 +5,7 @@ const ROOT_FILTER_STORAGE_KEY = 'ccfleet.rootFilter';
 const COLLAPSED_STORAGE_KEY = 'ccfleet.collapsedRoots';
 
 const state = {
-  config: { remote_control_url: '', ttyd_url: '' },
+  config: { remote_control_url: '', ttyd_url: '', peers: 0 },
   roots: [],
   rootErrors: new Set(),
   defaults: {},
@@ -24,6 +24,9 @@ const state = {
   renderPending: false,
   query: '',
   detail: null,
+  otherSessions: [],
+  peers: [],
+  peersError: null,
 };
 
 // Last status this browser saw per clone, so a toast fires once per change
@@ -34,6 +37,8 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   listView: $('list-view'),
+  peersSection: $('peers-section'),
+  peers: $('peers'),
   detailView: $('detail-view'),
   rootSwitcher: $('root-switcher'),
   active: $('active-sessions'),
@@ -359,6 +364,8 @@ async function refresh() {
     state.projects = projects.projects || [];
     state.rootErrors = new Set(projects.root_errors || []);
     state.sessions = sessions.sessions || [];
+    state.otherSessions = sessions.other_sessions || [];
+    if (state.config.peers > 0) await refreshPeers();
     // A config reload elsewhere can add roots; pick them up when they appear.
     if (state.projects.some((p) => !rootByKey(p.root))) await refreshRoots();
     render();
@@ -440,6 +447,16 @@ function sessionMeta(s, status) {
   return [doneAt && `Replied ${doneAt}`, idleFor && `idle ${idleFor}`].filter(Boolean).join(' · ') || 'Idle';
 }
 
+async function refreshPeers() {
+  try {
+    const data = await api('/api/peers');
+    state.peers = data.peers || [];
+    state.peersError = data.config_error || null;
+  } catch (err) {
+    state.peersError = err.message;
+  }
+}
+
 function render() {
   // A refresh while a menu is open would rebuild it under the pointer;
   // wait for the menu to close.
@@ -450,6 +467,7 @@ function render() {
   state.renderPending = false;
   renderRootSwitcher();
   renderActive();
+  renderPeers();
   renderStart();
 }
 
@@ -515,7 +533,8 @@ function renderActive() {
       if (mine.length) el.active.append(renderSessionGroup(root, mine, shown.filter((s) => s.root === root.key)));
     }
   }
-  el.activeEmpty.hidden = visible.length > 0;
+  if (state.otherSessions.length && state.rootFilter === 'all') el.active.append(renderOtherSessions(state.otherSessions));
+  el.activeEmpty.hidden = visible.length > 0 || (state.otherSessions.length > 0 && state.rootFilter === 'all');
   if (state.sessions.length === 0) el.activeEmpty.textContent = 'No active sessions. Start one below.';
   else if (shown.length === 0) el.activeEmpty.textContent = 'No active sessions in this root.';
   else el.activeEmpty.textContent = 'No sessions match this filter.';
@@ -673,6 +692,83 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && state.openMenu) closeMenu(true);
 });
+
+
+// ---- sessions not tied to a project, and other machines ----
+
+function readOnlyRow(s, label, openUrl) {
+  const ui = sessionStatus(s);
+  const main = elem('div', 'row-main');
+  main.append(nameWithDot(label, ui), elem('span', `status-badge ${ui}`, STATUS_LABEL[ui]), elem('span', 'row-meta', sessionMeta(s, ui)));
+  const line = elem('div', 'session-line');
+  line.append(main);
+  if (openUrl) {
+    const actions = elem('div', 'row-buttons');
+    const open = elem('a', 'button-link', 'Open');
+    open.href = openUrl;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    actions.append(open);
+    line.append(actions);
+  }
+  const li = elem('li', `session-row ${ui}`);
+  li.append(line);
+  return li;
+}
+
+function renderOtherSessions(list) {
+  const group = elem('div', 'session-group');
+  const head = elem('div', 'group-toggle static');
+  head.append(elem('span', 'group-summary', `Other Claude sessions in tmux · ${list.length}`));
+  head.title = 'Started outside ccfleet and not tied to a project folder';
+  const ul = elem('ul', 'session-list');
+  const remote = /^https?:\/\//i.test(state.config.remote_control_url) ? state.config.remote_control_url : null;
+  ul.append(...list.map((s) => readOnlyRow(s, s.session_name, remote)));
+  group.append(head, ul);
+  return group;
+}
+
+const PEER_ERRORS = {
+  TIMEOUT: 'did not answer in time',
+  UNREACHABLE: 'unreachable',
+  AUTH: 'refused the credentials',
+  AUTH_REDIRECT: 'redirected to a login page; check its access headers',
+  HTTP_ERROR: 'returned an error',
+  BAD_RESPONSE: 'did not return ccfleet data',
+  TOO_LARGE: 'response too large',
+};
+
+function renderPeers() {
+  el.peersSection.hidden = state.config.peers === 0 && !state.peersError;
+  if (el.peersSection.hidden) return;
+  el.peers.replaceChildren();
+  if (state.peersError) el.peers.append(elem('p', 'dialog-error', state.peersError));
+  const remote = /^https?:\/\//i.test(state.config.remote_control_url) ? state.config.remote_control_url : null;
+  for (const peer of state.peers) {
+    const group = elem('div', 'session-group');
+    const head = elem('div', 'group-toggle static');
+    head.append(elem('strong', null, peer.key));
+    const needs = peer.sessions.filter((x) => sessionStatus(x) === 'needs').length;
+    head.append(elem('span', 'group-summary', peer.ok ? `${peer.sessions.length} ${peer.sessions.length === 1 ? 'session' : 'sessions'}` : PEER_ERRORS[peer.error] || 'unavailable'));
+    if (needs) head.append(elem('span', 'status-badge needs push-right', `${needs} needs input`));
+    if (/^https?:\/\//i.test(peer.url)) {
+      const link = elem('a', `button-link small${needs ? '' : ' push-right'}`, 'Dashboard');
+      link.href = peer.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      head.append(link);
+    }
+    group.append(head);
+    if (peer.ok && peer.sessions.length) {
+      const ul = elem('ul', 'session-list');
+      const sorted = peer.sessions.map((x) => ({ ...x, ui: sessionStatus(x) }))
+        .sort((a, b) => STATUS_ORDER[a.ui] - STATUS_ORDER[b.ui] || String(a.project_name || a.session_name).localeCompare(String(b.project_name || b.session_name)));
+      ul.append(...sorted.map((x) => readOnlyRow(x, x.project_name || x.session_name, remote)));
+      group.append(ul);
+    }
+    el.peers.append(group);
+  }
+}
 
 // ---- start a session ----
 
@@ -1833,7 +1929,7 @@ el.refresh.addEventListener('click', async () => {
 
 el.btnReload.addEventListener('click', () =>
   systemAction('/api/system/reload', el.btnReload, 'Config reloaded', {
-    after: async () => { await refreshRoots(); await refresh(); },
+    after: async () => { await loadConfig(); await refreshRoots(); await refresh(); },
   }),
 );
 

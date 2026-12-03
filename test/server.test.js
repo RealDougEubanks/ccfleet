@@ -1148,3 +1148,24 @@ test('project settings accept keep_running and keep it when omitted', async () =
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+// ---- other machines ------------------------------------------------------------
+
+test('GET /api/peers lists configured peers and /api/sessions adds other_sessions', async () => {
+  const sessions = await (await get('/api/sessions')).json();
+  assert.ok(Array.isArray(sessions.other_sessions));
+  assert.deepEqual((await (await get('/api/peers')).json()).peers, []);
+  process.env.CCFLEET_PEERS = `self=${base}`;
+  try {
+    assert.equal((await (await get('/api/config')).json()).peers, 1);
+    const body = await (await get('/api/peers')).json();
+    assert.equal(body.peers[0].key, 'self');
+    assert.equal(body.peers[0].ok, true);
+    process.env.CCFLEET_PEERS = 'Bad=nope';
+    const bad = await (await get('/api/peers')).json();
+    assert.deepEqual(bad.peers, []);
+    assert.match(bad.config_error, /CCFLEET_PEERS/);
+  } finally {
+    delete process.env.CCFLEET_PEERS;
+  }
+});
