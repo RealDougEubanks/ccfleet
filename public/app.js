@@ -131,6 +131,7 @@ const el = {
   schedulePrompt: $('schedule-prompt'),
   scheduleStart: $('schedule-start'),
   scheduleEnabled: $('schedule-enabled'),
+  scheduleWait: $('schedule-wait'),
   scheduleError: $('schedule-error'),
   scheduleSave: $('schedule-save'),
   scheduleCancel: $('schedule-cancel'),
@@ -1699,6 +1700,7 @@ function renderConversations(data) {
 const RUN_LABEL = {
   sent: 'sent',
   skipped_busy: 'skipped: session busy',
+  queued: 'waiting for the session to be free',
   skipped_no_session: 'skipped: no session',
   skipped_not_ready: 'skipped: claude not ready',
   failed: 'failed',
@@ -1782,6 +1784,7 @@ function renderSchedules(data) {
     top.append(elem('code', null, s.cron));
     top.append(elem('span', 'row-meta', s.enabled ? `next ${fmtClock(s.next_run_at)}` : 'paused'));
     if (s.start_if_stopped) top.append(elem('span', 'badge boot', 'starts session'));
+    if (s.wait_minutes) top.append(elem('span', 'badge', `waits ${s.wait_minutes} min`));
     li.append(top, elem('p', 'schedule-prompt', s.prompt));
     if (s.last_run) {
       const failed = s.last_run.result === 'failed';
@@ -1811,6 +1814,7 @@ function openScheduleDialog(project, s) {
   el.schedulePrompt.value = s ? s.prompt : '';
   el.scheduleStart.checked = s ? s.start_if_stopped : false;
   el.scheduleEnabled.checked = s ? s.enabled : true;
+  el.scheduleWait.value = String(s ? s.wait_minutes || 0 : 0);
   setDialogError(el.scheduleError, '');
   el.scheduleSave.disabled = false;
   el.scheduleDialog.showModal();
@@ -1826,6 +1830,7 @@ el.scheduleForm.addEventListener('submit', async (e) => {
     prompt: el.schedulePrompt.value,
     start_if_stopped: el.scheduleStart.checked,
     enabled: el.scheduleEnabled.checked,
+    wait_minutes: Number(el.scheduleWait.value) || 0,
   };
   const { project, id } = scheduleTarget;
   el.scheduleSave.disabled = true;

@@ -24,6 +24,7 @@ test('createSchedule stores a cleaned one-line prompt and computes the next run'
   assert.equal(s.prompt, 'Check the [31m build');
   assert.equal(s.enabled, true);
   assert.equal(s.start_if_stopped, false);
+  assert.equal(s.wait_minutes, 0);
   assert.ok(Date.parse(s.next_run_at) > Date.now());
   const raw = JSON.parse(await fs.readFile(path.join(dir, 'schedules.json'), 'utf8'));
   assert.equal(raw.schedules.length, 1);
@@ -77,4 +78,24 @@ test('a corrupt schedules file is refused, not overwritten', async () => {
   await assert.rejects(schedules.createSchedule('app', { cron: '* * * * *', prompt: 'x' }), { code: 'SCHEDULES_FILE_INVALID' });
   assert.equal(await fs.readFile(file, 'utf8'), '{"version":1,"schedules":[{"id":"bad"}]}');
   await fs.writeFile(file, good);
+});
+
+test('wait_minutes is stored, updated and bounded', async () => {
+  const s = await schedules.createSchedule('waits', { cron: '0 9 * * *', prompt: 'hi', wait_minutes: 30 });
+  assert.equal(s.wait_minutes, 30);
+  assert.equal((await schedules.updateSchedule('waits', s.id, { wait_minutes: 0 })).wait_minutes, 0);
+  for (const bad of [-1, 121, 1.5, '10', null]) {
+    await assert.rejects(schedules.createSchedule('waits', { cron: '0 9 * * *', prompt: 'hi', wait_minutes: bad }), { code: 'INVALID_SCHEDULE' });
+  }
+  assert.equal(schedules.MAX_WAIT_MINUTES, 120);
+});
+
+test('a schedules file written before wait_minutes existed still loads, as no wait', async () => {
+  const old = {
+    id: 'aaaaaaaaaaaa', project: 'legacy', cron: '0 9 * * *', prompt: 'hi', enabled: true, start_if_stopped: false,
+    created_at: new Date().toISOString(), last_run: null,
+  };
+  await fs.writeFile(path.join(dir, 'schedules.json'), JSON.stringify({ version: 1, schedules: [old] }), { mode: 0o600 });
+  const updated = await schedules.updateSchedule('legacy', 'aaaaaaaaaaaa', { enabled: true });
+  assert.equal(updated.wait_minutes, 0);
 });

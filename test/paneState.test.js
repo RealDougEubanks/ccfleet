@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { MAX_DETAIL_LENGTH, parsePane } = require('../lib/paneState');
+const { MAX_DETAIL_LENGTH, hasDraft, parsePane } = require('../lib/paneState');
 
 const RULE = '────────────────────────────────────────';
 const PLAN = { five_hour_pct: null, seven_day_pct: 10 };
@@ -96,4 +96,43 @@ test('previewLines keeps spacing, strips control characters and drops trailing b
   assert.equal(out.at(-1), 'line 49');
   assert.equal(previewLines('x'.repeat(1000))[0].length, 300);
   assert.deepEqual(previewLines(null), []);
+});
+
+// Input box lines as tmux capture-pane -e returns them.
+const BOX_RULE = '\u001b[38;5;244m' + '─'.repeat(40) + '\u001b[39m';
+const box = (input) => ['  done 9:14 AM', BOX_RULE, input, BOX_RULE, '  \u001b[38;5;246mOpus 5.5\u001b[39m'].join('\n');
+
+test('hasDraft is false for an empty input box', () => {
+  assert.equal(hasDraft(box('\u001b[39m❯ ')), false);
+  assert.equal(hasDraft(box('❯ ')), false);
+  assert.equal(hasDraft(box('❯')), false);
+});
+
+test('hasDraft is false for the dimmed suggested prompt', () => {
+  assert.equal(hasDraft(box('\u001b[39m❯ \u001b[2mYes, start the Dec 4 answers\u001b[0m')), false);
+  assert.equal(hasDraft(box('❯ \u001b[0;2mTry "create a util"\u001b[22m')), false);
+});
+
+test('hasDraft is true for typed text', () => {
+  assert.equal(hasDraft(box('\u001b[39m❯ hello draft')), true);
+  assert.equal(hasDraft(box('❯ \u001b[1mbold\u001b[0m')), true);
+  // Colour 2 is not dim.
+  assert.equal(hasDraft(box('❯ \u001b[38;5;2mgreen text')), true);
+  assert.equal(hasDraft(box('❯ \u001b[38;2;1;2;3mtruecolour')), true);
+});
+
+test('hasDraft is true for typed text after a suggestion ends', () => {
+  assert.equal(hasDraft(box('❯ \u001b[2mghost\u001b[0m typed')), true);
+});
+
+test('hasDraft reads the input box, not earlier prompts in the transcript', () => {
+  const pane = ['❯ an earlier prompt', '⏺ reply', box('❯ ')].join('\n');
+  assert.equal(hasDraft(pane), false);
+});
+
+test('hasDraft is false for empty, non-string or promptless input', () => {
+  assert.equal(hasDraft(''), false);
+  assert.equal(hasDraft(null), false);
+  assert.equal(hasDraft(42), false);
+  assert.equal(hasDraft('just output\nno prompt'), false);
 });

@@ -236,7 +236,7 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 
 ## Scheduled prompts
 
-Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy or waiting for you. A schedule can also start the session first. Schedules are kept in `schedules.json` in the state directory.
+Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy, waiting for you, or you have typed something you haven't sent. A schedule can instead wait up to two hours for the session to be free, and can start the session first. Schedules are kept in `schedules.json` in the state directory.
 
 ## Use ccfleet from Claude (MCP)
 

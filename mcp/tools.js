@@ -131,19 +131,21 @@ const TOOLS = [
   },
   {
     name: 'create_schedule',
-    description: 'Schedule a prompt to be typed into a project\'s session. cron has 5 fields (minute hour day month weekday) in the server\'s time zone. Runs are skipped when the session is busy.',
+    description: 'Schedule a prompt to be typed into a project\'s session. cron has 5 fields (minute hour day month weekday) in the server\'s time zone. Runs are skipped when the session is busy, unless wait_minutes (0-120) says how long to wait for it.',
     schema: z.object({
       name, root, cron: z.string().min(1).max(100), prompt: z.string().min(1).max(4000),
       start_if_stopped: z.boolean().optional(), enabled: z.boolean().optional(),
+      wait_minutes: z.number().int().min(0).max(120).optional(),
     }).strict(),
     run: (client, { name: n, root: r, ...body }) => client.post(projectPath({ name: n, root: r }, 'schedules'), body),
   },
   {
     name: 'update_schedule',
-    description: 'Change a scheduled prompt: cron, prompt, enabled or start_if_stopped.',
+    description: 'Change a scheduled prompt: cron, prompt, enabled, start_if_stopped or wait_minutes.',
     schema: z.object({
       name, root, id: scheduleId, cron: z.string().min(1).max(100).optional(), prompt: z.string().min(1).max(4000).optional(),
       start_if_stopped: z.boolean().optional(), enabled: z.boolean().optional(),
+      wait_minutes: z.number().int().min(0).max(120).optional(),
     }).strict(),
     run: (client, { name: n, root: r, id, ...body }) => client.put(projectPath({ name: n, root: r }, `schedules/${id}`), body),
   },
@@ -158,7 +160,7 @@ const TOOLS = [
   },
   {
     name: 'run_schedule',
-    description: 'Run a scheduled prompt now, with the same busy checks as a timed run.',
+    description: 'Run a scheduled prompt now, with the same busy checks as a timed run. A schedule with wait_minutes returns result "queued" and records the outcome on the schedule later.',
     schema: z.object({ name, root, id: scheduleId }).strict(),
     run: (client, args) => client.post(projectPath(args, `schedules/${args.id}/run`), {}),
   },
