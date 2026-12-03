@@ -389,6 +389,8 @@ Everything the project detail page shows, for one project (`?root=` as for other
 
 - `session` is `null` when no session is running or the session name clashes with another project. `conversation` and `usage` are `null` before the first conversation.
 - Conversation data comes from Claude Code's session files in `~/.claude/projects/<encoded path>/`. The current conversation is the newest file, the one `claude --continue` opens. Tool calls are shown as a short label (the Bash description, a file path, a search pattern), never their full input. Text fields are stripped of control characters and capped at 200 characters. The timeline holds the newest 60 events: the main conversation plus the steps of running subagents.
+- `terminal_preview` is the last 30 lines of the pane (control characters removed, spacing kept, 300 characters per line) when claude is running, else `null`. It comes from the same capture as `session.activity`.
+- `pull_requests` covers the last three PRs the conversation opened, newest first: `{ number, url, status: { number, title, state: open|draft|merged|closed, checks: { passed, failed, pending, skipped } } | null, error: null|GH_MISSING|GH_FAILED|NOT_GITHUB, checking }`. Status comes from `gh pr view` on the ccfleet host, cached for 60 seconds and refreshed in the background, so the first request after a while returns the cached value or `checking: true`.
 - `usage.partial` is true when the transcript is over 64 MB and only its last 8 MB were read.
 - `files` lists up to 50 entries from `git status`, with line counts from `git diff --numstat HEAD`. `null` if git fails.
 - `resources.process` sums CPU and resident memory over the pane's process tree (`ps`); `null` without a running session. `resources.disk` is `du -sk` of the folder, run in the background at most every 10 minutes; `bytes` is `null` until the first run finishes.
@@ -515,9 +517,11 @@ Single-page app. Three sections, top to bottom:
 
 ### Project Detail
 - Project names in both sections link to `#/p/<root>/<name>`, which replaces the lists with the project's detail page; **← All projects** or the browser's Back returns. The page polls `GET /api/projects/:name/detail` with the rest of the dashboard every 5 seconds, and nothing polls while the tab is hidden.
-- Header: root chip, name, status badge and the usual badges; the conversation title; a line with what claude is doing, model, effort, permission mode, branch and session uptime; PR links the conversation opened. Buttons: **Open**, **Attach terminal**, **Settings**, **Edit .env**, **Kill session**, or **Start session** when none is running.
+- Header: root chip, name, status badge and the usual badges; the conversation title; a line with what claude is doing, model, effort, permission mode, branch and session uptime. Buttons: **Open**, **Attach terminal**, **Settings**, **Edit .env**, **Kill session**, or **Start session** when none is running.
 - A banner with the pending question when the session needs input.
 - Tiles: tokens in this conversation (input including cache, output, cache reads), plan usage (only when Claude's status line shows it, labelled as account-wide), CPU, memory and disk.
+- **Terminal:** the last 30 lines of the session's pane, collapsible.
+- **Pull requests:** each PR the conversation opened, with its state and check counts, or a note when `gh` is missing or failed.
 - Activity: the timeline with All, Tools, Agents and Errors filters and a count on each.
 - Agents: one row per subagent with type, status, task, tool calls, tokens and age; selecting a row shows its last six steps.
 - **Scheduled prompts:** each schedule's cron, next run, prompt and last result, with Run now, Edit, Pause or Resume, and Delete. **Add** opens a dialog with the cron expression (with examples), the prompt, **Start the session first if it isn't running** and **Enabled**.

@@ -86,3 +86,14 @@ test('parsePane reports startup dialogs as needing input', () => {
   const notice = '  Autocompact now defaults to 400k tokens\n  ❯ Apply (all models)\n    Keep 1M\n  ↑/↓ to choose · Esc to close';
   assert.equal(parsePane(notice).state, 'needs_input');
 });
+
+test('previewLines keeps spacing, strips control characters and drops trailing blanks', () => {
+  const { previewLines, PREVIEW_LINES } = require('../lib/paneState');
+  assert.deepEqual(previewLines('a\u0007b\tc  \n  ‮indented\n\n\n'), ['ab  c', '  indented']);
+  const many = Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n');
+  const out = previewLines(many);
+  assert.equal(out.length, PREVIEW_LINES);
+  assert.equal(out.at(-1), 'line 49');
+  assert.equal(previewLines('x'.repeat(1000))[0].length, 300);
+  assert.deepEqual(previewLines(null), []);
+});
