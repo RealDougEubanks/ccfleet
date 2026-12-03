@@ -79,3 +79,10 @@ test('parsePane reads plan usage from the status line when it is shown', () => {
   assert.equal(parsePane('  Opus 5.5\n' + FOOTER).plan, null);
   assert.deepEqual(parsePane('  Opus 5.5 · 5h 250% · 7d 3%').plan, { five_hour_pct: 100, seven_day_pct: 3 });
 });
+
+test('parsePane reports startup dialogs as needing input', () => {
+  const trust = ' Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel';
+  assert.equal(parsePane(trust).state, 'needs_input');
+  const notice = '  Autocompact now defaults to 400k tokens\n  ❯ Apply (all models)\n    Keep 1M\n  ↑/↓ to choose · Esc to close';
+  assert.equal(parsePane(notice).state, 'needs_input');
+});

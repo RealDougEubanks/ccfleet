@@ -211,3 +211,11 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **How to apply:** Anything new read from these files must go through `lib/transcript.js` with the same caps, and must not be logged.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-02
+
+---
+
+- **Assumption:** Scheduled prompts are typed into the session's pane with `tmux send-keys -l` followed by a separate Enter, and only when the pane parser reads the session as idle.
+- **Why:** Typing into the pane is the only way to add a turn to a running interactive session without hooks, and it lands in the same conversation that Remote Control shows. Text is sent literally, so nothing in it can act as a tmux key name. Line breaks and control characters are removed first because Enter would submit a partial prompt and control characters act as keystrokes. A run is skipped, never queued, when claude is working or waiting for input: typing into a permission prompt could answer it. Testing showed that Claude Code queues typed text behind a startup dialog, so those dialogs now count as needs input. Prompt text is never logged; only the schedule ID and result are. Runs missed while ccfleet was down are dropped rather than replayed, so a restart never fires a burst of stale prompts.
+- **How to apply:** Anything else that types into a session must go through `tmux.sendPrompt` and check the session's state first.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03

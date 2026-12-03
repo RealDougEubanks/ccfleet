@@ -394,6 +394,28 @@ Everything the project detail page shows, for one project (`?root=` as for other
 - `resources.process` sums CPU and resident memory over the pane's process tree (`ps`); `null` without a running session. `resources.disk` is `du -sk` of the folder, run in the background at most every 10 minutes; `bytes` is `null` until the first run finishes.
 - Each part fails on its own and comes back `null` (or empty), logged at debug level with no content.
 
+### Scheduled prompts
+
+Prompts typed into a project's running session on a cron schedule. Stored in `schedules.json` in the state directory (mode `0600`), at most 100.
+
+- `GET /api/schedules` lists every schedule. `GET /api/projects/:project_name/schedules` lists one project's.
+- `POST /api/projects/:project_name/schedules` with `{ "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false }` returns 201 and the schedule. 404 if the project folder is missing.
+- `PUT /api/projects/:project_name/schedules/:id` takes any of those fields.
+- `DELETE /api/projects/:project_name/schedules/:id` returns 204.
+- `POST /api/projects/:project_name/schedules/:id/run` runs it now, with the same checks as a timed run, and returns `{ "result", "error_code" }`.
+
+A schedule:
+```json
+{ "id": "3f9a0c1b2d4e", "project": "app", "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false,
+  "created_at": "…", "next_run_at": "…", "last_run": { "at": "…", "result": "sent", "error_code": null } }
+```
+
+- `cron` has five fields (minute hour day month weekday) with `*`, numbers, ranges, lists and `/n` steps, evaluated in the server's local time. An expression that never matches is refused.
+- `prompt` has control characters removed and whitespace, including line breaks, collapsed to single spaces, since Enter would submit it early. At most 4000 characters after cleaning.
+- `result` is `sent`, `skipped_busy` (claude is working or waiting for input), `skipped_no_session`, `skipped_not_ready` (claude has exited, or a started session wasn't ready within 90 seconds) or `failed`.
+- With `start_if_stopped`, a run with no session starts one (with `--continue`), waits until claude is idle, then sends.
+- Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
+
 ### `GET /healthz`
 
 Liveness probe. Returns `200 {"status":"ok"}` whenever the process is up. No auth required.
@@ -481,6 +503,7 @@ Single-page app. Three sections, top to bottom:
 - Tiles: tokens in this conversation (input including cache, output, cache reads), plan usage (only when Claude's status line shows it, labelled as account-wide), CPU, memory and disk.
 - Activity: the timeline with All, Tools, Agents and Errors filters and a count on each.
 - Agents: one row per subagent with type, status, task, tool calls, tokens and age; selecting a row shows its last six steps.
+- **Scheduled prompts:** each schedule's cron, next run, prompt and last result, with Run now, Edit, Pause or Resume, and Delete. **Add** opens a dialog with the cron expression (with examples), the prompt, **Start the session first if it isn't running** and **Enabled**.
 - Files changed and Conversations (the one `--continue` opens is marked).
 - Rebuilding the page on each poll keeps keyboard focus on the same control. Two columns above 820px, one below.
 

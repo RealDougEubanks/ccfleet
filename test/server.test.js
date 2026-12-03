@@ -1027,3 +1027,45 @@ test('GET /api/projects/:name/detail works for a project with no session or hist
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+// ---- scheduled prompts ---------------------------------------------------------
+
+test('scheduled prompt routes create, list, update, run and delete', async () => {
+  const dir = path.join(tmpGitRoot, 'schedproj');
+  await fs.mkdir(path.join(dir, '.git'), { recursive: true });
+  try {
+    let res = await post('/api/projects/schedproj/schedules', { cron: '0 9 * * *', prompt: 'nightly check' });
+    assert.equal(res.status, 201);
+    const created = await res.json();
+    assert.equal(created.project, 'schedproj');
+
+    assert.equal((await post('/api/projects/schedproj/schedules', { cron: 'bad', prompt: 'x' })).status, 400);
+    assert.equal((await post('/api/projects/missing/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 404);
+    assert.equal((await post('/api/projects/..%2Fx/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 400);
+    res = await fetch(`${base}/api/projects/schedproj/schedules`, { method: 'POST', body: 'x', headers: { 'Content-Type': 'text/plain' } });
+    assert.equal(res.status, 415);
+
+    res = await get('/api/projects/schedproj/schedules');
+    assert.equal((await res.json()).schedules.length, 1);
+    assert.equal((await (await get('/api/schedules')).json()).schedules.length, 1);
+
+    res = await post(`/api/projects/schedproj/schedules/${created.id}`, { enabled: false }, {}, 'PUT');
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).enabled, false);
+    assert.equal((await post('/api/projects/schedproj/schedules/000000000000', { enabled: true }, {}, 'PUT')).status, 404);
+
+    // No tmux session exists for this project, so the run is skipped.
+    res = await post(`/api/projects/schedproj/schedules/${created.id}/run`, {});
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).result, 'skipped_no_session');
+    assert.equal((await post('/api/projects/other/schedules/000000000000/run', {})).status, 404);
+
+    const detail = await (await get('/api/projects/schedproj/detail')).json();
+    assert.equal(detail.schedules[0].last_run.result, 'skipped_no_session');
+
+    assert.equal((await del(`/api/projects/schedproj/schedules/${created.id}`)).status, 204);
+    assert.equal((await del(`/api/projects/schedproj/schedules/${created.id}`)).status, 404);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

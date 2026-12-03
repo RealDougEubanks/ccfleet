@@ -401,7 +401,8 @@ footer {
 }
 
 .field input:focus,
-.field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field select:focus,
+.field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .field input:user-invalid { border-color: var(--danger); }
 
@@ -1011,3 +1012,31 @@ section.detail-panel + section.detail-panel { margin-top: 0; }
   .event { grid-template-columns: 58px auto 1fr; }
   .tile-value { font-size: 19px; }
 }
+
+/* ---- scheduled prompts ---- */
+
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.panel-head h3 { margin: 0; }
+button.small { min-height: 36px; padding: 0 12px; font-size: 13px; }
+button.danger-outline { color: var(--danger-text); border-color: var(--danger-text); background: transparent; }
+.schedule-list { list-style: none; margin: 0; padding: 0; }
+.schedule-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.schedule-row:first-child { border-top: 0; }
+.schedule-row.paused .schedule-prompt { color: var(--muted); }
+.schedule-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.schedule-top .row-meta { flex: 0 1 auto; }
+.schedule-prompt { margin: 6px 0 4px; font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.schedule-row .row-meta { margin: 0; }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.field textarea {
+  width: 100%;
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  resize: vertical;
+}
+.check-field { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 14px; }
+.check-field input { width: 20px; height: 20px; }

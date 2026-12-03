@@ -109,6 +109,16 @@ const el = {
   cloneError: $('clone-error'),
   cloneStart: $('clone-start'),
   cloneCancel: $('clone-cancel'),
+  scheduleDialog: $('schedule-dialog'),
+  scheduleForm: $('schedule-form'),
+  scheduleTitle: $('schedule-dialog-title'),
+  scheduleCron: $('schedule-cron'),
+  schedulePrompt: $('schedule-prompt'),
+  scheduleStart: $('schedule-start'),
+  scheduleEnabled: $('schedule-enabled'),
+  scheduleError: $('schedule-error'),
+  scheduleSave: $('schedule-save'),
+  scheduleCancel: $('schedule-cancel'),
 };
 
 function elem(tag, className, text) {
@@ -1354,7 +1364,7 @@ function renderDetail() {
   const left = elem('div', 'detail-col');
   const right = elem('div', 'detail-col');
   left.append(renderActivity(data, d), renderAgents(data, d));
-  right.append(renderFiles(data), renderConversations(data));
+  right.append(renderSchedules(data), renderFiles(data), renderConversations(data));
   grid.append(left, right);
   nodes.push(grid);
 
@@ -1569,6 +1579,135 @@ function renderConversations(data) {
     list.append(li);
   }
   return panel('Conversations', list);
+}
+
+
+// ---- scheduled prompts ----
+
+const RUN_LABEL = {
+  sent: 'sent',
+  skipped_busy: 'skipped: session busy',
+  skipped_no_session: 'skipped: no session',
+  skipped_not_ready: 'skipped: claude not ready',
+  failed: 'failed',
+};
+
+function scheduleUrl(project, suffix = '') {
+  return `/api/projects/${encodeURIComponent(project.name)}/schedules${suffix}?root=${encodeURIComponent(project.root)}`;
+}
+
+function renderSchedules(data) {
+  const project = data.project;
+  const add = focusKey(button('Add', 'small', () => openScheduleDialog(project, null)), 'schedule:add');
+  const head = elem('div', 'panel-head');
+  head.append(elem('h3', null, `Scheduled prompts${data.schedules.length ? ` (${data.schedules.length})` : ''}`), add);
+  const sec = elem('section', 'detail-panel');
+  sec.append(head);
+  if (!data.schedules.length) {
+    sec.append(elem('p', 'empty', 'None. Add one to send a prompt on a schedule.'));
+    return sec;
+  }
+  const list = elem('ul', 'schedule-list');
+  for (const s of data.schedules) {
+    const li = elem('li', `schedule-row${s.enabled ? '' : ' paused'}`);
+    const top = elem('div', 'schedule-top');
+    top.append(elem('code', null, s.cron));
+    top.append(elem('span', 'row-meta', s.enabled ? `next ${fmtClock(s.next_run_at)}` : 'paused'));
+    if (s.start_if_stopped) top.append(elem('span', 'badge boot', 'starts session'));
+    li.append(top, elem('p', 'schedule-prompt', s.prompt));
+    if (s.last_run) {
+      const failed = s.last_run.result === 'failed';
+      const text = `last run ${fmtClock(s.last_run.at)}: ${RUN_LABEL[s.last_run.result] || s.last_run.result}${s.last_run.error_code ? ` (${s.last_run.error_code})` : ''}`;
+      li.append(elem('p', `row-meta${failed ? ' danger-text' : ''}`, text));
+    }
+    const actions = elem('div', 'schedule-actions');
+    actions.append(
+      focusKey(button('Run now', 'small', (e) => runSchedule(project, s, e.currentTarget)), `schedule:run:${s.id}`),
+      focusKey(button('Edit', 'small', () => openScheduleDialog(project, s)), `schedule:edit:${s.id}`),
+      focusKey(button(s.enabled ? 'Pause' : 'Resume', 'small', () => saveSchedulePatch(project, s, { enabled: !s.enabled })), `schedule:toggle:${s.id}`),
+      focusKey(button('Delete', 'small danger-outline', () => deleteSchedule(project, s)), `schedule:delete:${s.id}`),
+    );
+    li.append(actions);
+    list.append(li);
+  }
+  sec.append(list);
+  return sec;
+}
+
+let scheduleTarget = null;
+
+function openScheduleDialog(project, s) {
+  scheduleTarget = { project, id: s ? s.id : null };
+  el.scheduleTitle.textContent = projectTitle(project, s ? 'Edit scheduled prompt' : 'New scheduled prompt');
+  el.scheduleCron.value = s ? s.cron : '';
+  el.schedulePrompt.value = s ? s.prompt : '';
+  el.scheduleStart.checked = s ? s.start_if_stopped : false;
+  el.scheduleEnabled.checked = s ? s.enabled : true;
+  setDialogError(el.scheduleError, '');
+  el.scheduleSave.disabled = false;
+  el.scheduleDialog.showModal();
+}
+
+el.scheduleCancel.addEventListener('click', () => el.scheduleDialog.close());
+
+el.scheduleForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!scheduleTarget || !el.scheduleForm.reportValidity()) return;
+  const body = {
+    cron: el.scheduleCron.value.trim(),
+    prompt: el.schedulePrompt.value,
+    start_if_stopped: el.scheduleStart.checked,
+    enabled: el.scheduleEnabled.checked,
+  };
+  const { project, id } = scheduleTarget;
+  el.scheduleSave.disabled = true;
+  try {
+    await api(scheduleUrl(project, id ? `/${encodeURIComponent(id)}` : ''), { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    el.scheduleDialog.close();
+    showToast(id ? 'scheduled prompt saved' : 'scheduled prompt added');
+    await refreshDetail();
+  } catch (err) {
+    setDialogError(el.scheduleError, err.message);
+    el.scheduleSave.disabled = false;
+  }
+});
+
+async function saveSchedulePatch(project, s, patch) {
+  try {
+    await api(scheduleUrl(project, `/${encodeURIComponent(s.id)}`), { method: 'PUT', body: JSON.stringify(patch) });
+    await refreshDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function runSchedule(project, s, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Running…';
+  try {
+    const r = await api(scheduleUrl(project, `/${encodeURIComponent(s.id)}/run`), { method: 'POST', body: '{}' });
+    showToast(`run: ${RUN_LABEL[r.result] || r.result}`, r.result === 'failed' ? 'error' : undefined);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+  await refreshDetail();
+}
+
+function deleteSchedule(project, s) {
+  el.confirmText.textContent = `Delete the scheduled prompt "${s.cron}"?`;
+  el.confirmOk.textContent = 'Delete';
+  el.confirm.showModal();
+  el.confirm.addEventListener('close', async function handler() {
+    el.confirm.removeEventListener('close', handler);
+    if (el.confirm.returnValue !== 'confirm') return;
+    try {
+      await api(scheduleUrl(project, `/${encodeURIComponent(s.id)}`), { method: 'DELETE' });
+      showToast('scheduled prompt deleted');
+      await refreshDetail();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
 }
 
 // ---- system ----
