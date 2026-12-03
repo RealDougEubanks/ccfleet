@@ -1060,6 +1060,14 @@ test('scheduled prompt routes create, list, update, run and delete', async () =>
     assert.equal((await res.json()).result, 'skipped_no_session');
     assert.equal((await post('/api/projects/other/schedules/000000000000/run', {})).status, 404);
 
+    // A schedule that may wait answers at once and records the run later.
+    res = await post(`/api/projects/schedproj/schedules/${created.id}`, { wait_minutes: 5 }, {}, 'PUT');
+    assert.equal((await res.json()).wait_minutes, 5);
+    assert.equal((await post(`/api/projects/schedproj/schedules/${created.id}`, { wait_minutes: 500 }, {}, 'PUT')).status, 400);
+    res = await post(`/api/projects/schedproj/schedules/${created.id}/run`, {});
+    assert.equal(res.status, 202);
+    assert.deepEqual(await res.json(), { result: 'queued', error_code: null });
+
     const detail = await (await get('/api/projects/schedproj/detail')).json();
     assert.equal(detail.schedules[0].last_run.result, 'skipped_no_session');
 

@@ -20,7 +20,7 @@ const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
-const { parsePane, previewLines } = require('./lib/paneState');
+const { hasDraft, parsePane, previewLines } = require('./lib/paneState');
 const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
@@ -854,6 +854,7 @@ const scheduler = createScheduler({
   resolveProject: projectForKey,
   getSession: ownSession,
   readActivity: sessionActivity,
+  hasDraft: async (session) => hasDraft(await tmux.capturePane(session.session_name, { escapes: true })),
   startSession: startProjectSession,
   sendPrompt: tmux.sendPrompt,
 });
@@ -920,7 +921,7 @@ app.post('/api/projects/:project_name/schedules', requireJson, async (req, res, 
     if (!(await projectExistsOnDisk(project))) return res.status(404).json({ error: 'project not found' });
     const created = await schedules.createSchedule(project.key, req.body);
     scheduler.replan();
-    logger.info({ event: 'schedule_created', schedule_id: created.id, project: project.key, cron: created.cron, start_if_stopped: created.start_if_stopped, ip: req.ip }, 'scheduled prompt created');
+    logger.info({ event: 'schedule_created', schedule_id: created.id, project: project.key, cron: created.cron, start_if_stopped: created.start_if_stopped, wait_minutes: created.wait_minutes, ip: req.ip }, 'scheduled prompt created');
     res.status(201).json(created);
   } catch (err) {
     if (sendLookupError(res, err) || scheduleError(res, err)) return;
@@ -964,7 +965,12 @@ app.post('/api/projects/:project_name/schedules/:schedule_id/run', requireJson, 
     const s = await schedules.getSchedule(req.params.schedule_id);
     if (!s || s.project !== key) return res.status(404).json({ error: 'scheduled prompt not found' });
     logger.info({ event: 'schedule_run_requested', schedule_id: s.id, project: key, ip: req.ip }, 'scheduled prompt run requested');
-    res.json(await scheduler.runNow(s));
+    if (!s.wait_minutes) return res.json(await scheduler.runNow(s));
+    // A run that may wait for the session can take hours; answer now. The
+    // result is recorded on the schedule like a timed run, and runNow
+    // catches its own errors.
+    scheduler.runNow(s);
+    res.status(202).json({ result: 'queued', error_code: null });
   } catch (err) {
     if (sendLookupError(res, err)) return;
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);

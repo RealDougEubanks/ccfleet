@@ -95,7 +95,7 @@
     <dialog id="schedule-dialog" class="form-dialog" aria-labelledby="schedule-dialog-title">
       <form id="schedule-form" method="dialog">
         <h3 id="schedule-dialog-title" class="env-dialog-title"></h3>
-        <p class="env-note">ccfleet types the prompt into the session when it comes due. A run is skipped if claude is working or waiting for you.</p>
+        <p class="env-note">ccfleet types the prompt into the session when it comes due. A run is skipped if claude is working, waiting for you, or you have typed something you haven't sent.</p>
         <label class="field">
           <span>Schedule (cron)</span>
           <input id="schedule-cron" type="text" maxlength="100" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0 9 * * 1-5" />
@@ -105,6 +105,11 @@
           <span>Prompt</span>
           <textarea id="schedule-prompt" maxlength="4000" rows="4" required spellcheck="true"></textarea>
           <small>Sent as one line; line breaks become spaces.</small>
+        </label>
+        <label class="field">
+          <span>If the session is busy, wait up to (minutes)</span>
+          <input id="schedule-wait" type="number" min="0" max="120" step="1" value="0" inputmode="numeric" />
+          <small>0 skips the run. Otherwise ccfleet checks every 30 seconds and sends when the session is free.</small>
         </label>
         <label class="check-field"><input id="schedule-start" type="checkbox" /> Start the session first if it isn't running</label>
         <label class="check-field"><input id="schedule-enabled" type="checkbox" checked /> Enabled</label>

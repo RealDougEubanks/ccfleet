@@ -4,8 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createScheduler } = require('../lib/scheduler');
 
-function harness({ session = { session_name: 'app', status: 'active' }, state = 'idle', startOk = true, sendError = null } = {}) {
-  const calls = { sent: [], started: 0, recorded: [], logs: [] };
+function harness({ session = { session_name: 'app', status: 'active' }, state = 'idle', startOk = true, sendError = null, draft = false } = {}) {
+  const calls = { sent: [], started: 0, recorded: [], logs: [], waits: 0 };
   let current = session;
   const deps = {
     schedules: {
@@ -17,7 +17,8 @@ function harness({ session = { session_name: 'app', status: 'active' }, state = 
     },
     resolveProject: (key) => ({ key, sessionName: 'app' }),
     getSession: async () => current,
-    readActivity: async () => ({ state }),
+    readActivity: async () => ({ state: typeof state === 'function' ? state() : state }),
+    hasDraft: async () => (typeof draft === 'function' ? draft() : draft),
     startSession: async () => {
       calls.started += 1;
       if (startOk) current = { session_name: 'app', status: 'active' };
@@ -26,7 +27,7 @@ function harness({ session = { session_name: 'app', status: 'active' }, state = 
       if (sendError) throw Object.assign(new Error('boom'), { code: sendError });
       calls.sent.push([name, text]);
     },
-    wait: async () => {},
+    wait: async () => { calls.waits += 1; },
   };
   return { deps, calls };
 }
@@ -85,4 +86,74 @@ test('start plans the next due time for enabled schedules only', async () => {
   await s.start();
   assert.deepEqual([...s._dueAt().keys()], ['abcdefabcdef']);
   s.stop();
+});
+
+test('runNow never types into an input box holding an unsent draft', async () => {
+  const { deps, calls } = harness({ draft: true });
+  assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'skipped_busy', error_code: 'INPUT_DRAFT' });
+  assert.equal(calls.sent.length, 0);
+});
+
+test('runNow with wait_minutes sends once a busy session becomes idle', async () => {
+  const states = ['working', 'needs_input', 'idle'];
+  const { deps, calls } = harness({ state: () => states.shift() });
+  let t = 0;
+  deps.now = () => new Date(t);
+  deps.wait = async (ms) => { t += ms; calls.waits += 1; };
+  assert.deepEqual(await createScheduler(deps).runNow(schedule({ wait_minutes: 5 })), { result: 'sent', error_code: null });
+  assert.equal(calls.waits, 2);
+  assert.deepEqual(calls.sent, [['app', 'run checks']]);
+});
+
+test('runNow with wait_minutes waits out a draft, then sends', async () => {
+  const drafts = [true, false];
+  const { deps, calls } = harness({ draft: () => drafts.shift() });
+  let t = 0;
+  deps.now = () => new Date(t);
+  deps.wait = async (ms) => { t += ms; };
+  assert.equal((await createScheduler(deps).runNow(schedule({ wait_minutes: 1 }))).result, 'sent');
+  assert.equal(calls.sent.length, 1);
+});
+
+test('runNow with wait_minutes gives up at the deadline', async () => {
+  const { deps, calls } = harness({ state: 'working' });
+  let t = 0;
+  deps.now = () => new Date(t);
+  deps.wait = async (ms) => { t += ms; calls.waits += 1; };
+  assert.deepEqual(await createScheduler(deps).runNow(schedule({ wait_minutes: 2 })), { result: 'skipped_busy', error_code: 'WAIT_TIMEOUT' });
+  // Checks at 0, 30, 60, 90 and 120 seconds; the next would pass 2 minutes.
+  assert.equal(calls.waits, 4);
+  assert.equal(calls.sent.length, 0);
+});
+
+test('runNow stops waiting when the session goes away', async () => {
+  const { deps } = harness({ state: 'working' });
+  let t = 0;
+  deps.now = () => new Date(t);
+  deps.wait = async (ms) => { t += ms; };
+  const getSession = deps.getSession;
+  let n = 0;
+  deps.getSession = async () => (n++ === 0 ? getSession() : null);
+  assert.deepEqual(await createScheduler(deps).runNow(schedule({ wait_minutes: 10 })), { result: 'skipped_no_session', error_code: 'SESSION_GONE' });
+});
+
+test('a second run of a schedule that is still waiting is skipped', async () => {
+  let release;
+  const { deps } = harness({ state: 'working' });
+  deps.wait = () => new Promise((resolve) => { release = resolve; });
+  deps.now = () => new Date(0);
+  const sched = createScheduler(deps);
+  const first = sched.runNow(schedule({ wait_minutes: 10 }));
+  await new Promise((r) => { setImmediate(r); });
+  assert.deepEqual(await sched.runNow(schedule({ wait_minutes: 10 })), { result: 'skipped_busy', error_code: 'ALREADY_RUNNING' });
+  sched.stop();
+  release();
+  assert.deepEqual(await first, { result: 'skipped_not_ready', error_code: 'STOPPED' });
+});
+
+test('runNow records a failure when the input box cannot be read', async () => {
+  const { deps, calls } = harness();
+  deps.hasDraft = async () => { throw Object.assign(new Error('gone'), { code: 'TMUX_FAILED' }); };
+  assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'failed', error_code: 'TMUX_FAILED' });
+  assert.equal(calls.sent.length, 0);
 });

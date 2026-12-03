@@ -422,20 +422,22 @@ Refused with 409 while a session is running for the old or new name, while eithe
 Prompts typed into a project's running session on a cron schedule. Stored in `schedules.json` in the state directory (mode `0600`), at most 100.
 
 - `GET /api/schedules` lists every schedule. `GET /api/projects/:project_name/schedules` lists one project's.
-- `POST /api/projects/:project_name/schedules` with `{ "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false }` returns 201 and the schedule. 404 if the project folder is missing.
+- `POST /api/projects/:project_name/schedules` with `{ "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false, "wait_minutes": 0 }` returns 201 and the schedule. 404 if the project folder is missing.
 - `PUT /api/projects/:project_name/schedules/:id` takes any of those fields.
 - `DELETE /api/projects/:project_name/schedules/:id` returns 204.
-- `POST /api/projects/:project_name/schedules/:id/run` runs it now, with the same checks as a timed run, and returns `{ "result", "error_code" }`.
+- `POST /api/projects/:project_name/schedules/:id/run` runs it now, with the same checks as a timed run, and returns `{ "result", "error_code" }`. A schedule with `wait_minutes` above 0 returns 202 with `{ "result": "queued" }` straight away; the outcome is recorded in `last_run`.
 
 A schedule:
 ```json
-{ "id": "3f9a0c1b2d4e", "project": "app", "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false,
+{ "id": "3f9a0c1b2d4e", "project": "app", "cron": "0 9 * * 1-5", "prompt": "…", "enabled": true, "start_if_stopped": false, "wait_minutes": 0,
   "created_at": "…", "next_run_at": "…", "last_run": { "at": "…", "result": "sent", "error_code": null } }
 ```
 
 - `cron` has five fields (minute hour day month weekday) with `*`, numbers, ranges, lists and `/n` steps, evaluated in the server's local time. An expression that never matches is refused.
 - `prompt` has control characters removed and whitespace, including line breaks, collapsed to single spaces, since Enter would submit it early. At most 4000 characters after cleaning.
-- `result` is `sent`, `skipped_busy` (claude is working or waiting for input), `skipped_no_session`, `skipped_not_ready` (claude has exited, or a started session wasn't ready within 90 seconds) or `failed`.
+- A run sends only when claude is idle and its input box is empty. Text typed into the box and not sent counts as busy, so a scheduled prompt is never added to someone's draft. Claude Code's dimmed suggested prompt does not count; the pane is read with escapes (`capture-pane -e`) to tell the two apart.
+- `wait_minutes` (0 to 120, default 0): how long a run waits for a busy session, checking every 30 seconds. 0 skips at once.
+- `result` is `sent`, `skipped_busy` (claude is working, waiting for input, or has an unsent draft; `error_code` is `INPUT_DRAFT` for a draft, `WAIT_TIMEOUT` when `wait_minutes` ran out, `ALREADY_RUNNING` if the same schedule is still waiting), `skipped_no_session` (`SESSION_GONE` if it ended while waiting), `skipped_not_ready` (claude has exited, or a started session wasn't ready within 90 seconds) or `failed`.
 - With `start_if_stopped`, a run with no session starts one (with `--continue`), waits until claude is idle, then sends.
 - Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
 

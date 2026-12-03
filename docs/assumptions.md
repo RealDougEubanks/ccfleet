@@ -247,3 +247,17 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** Each host already knows its own sessions and has its own auth. Fetching server-side keeps the peers' service tokens out of the browser, and needs nothing on the peer beyond ccfleet itself. SSH from the main host would need keys to every machine and would duplicate tmux parsing remotely. Peer responses are treated as untrusted: they are schema-checked, strings are cleaned and capped, at most 200 sessions are shown per peer, and redirects are not followed. Actions on a peer's sessions stay on that peer's dashboard for now, so one host's credentials can never kill another host's work. Peer URLs and headers come only from `.env`, which the operator controls.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-03
+
+---
+
+- **Assumption:** A Claude Code input box holds a draft when the text after `❯` on its last prompt line is drawn without the dim attribute.
+- **Why:** Claude Code shows a suggested next prompt in the same box, dimmed (SGR 2), and capture-pane without `-e` makes the two look identical. Typing a scheduled prompt into a draft would submit both. The terminal cursor would also work (it sits after a draft but at column 2 under a suggestion), but a draft with the cursor moved to the start would read as empty, while the dim check still catches it. Claude Code's screen is not a documented interface: if the suggestion stops being dimmed, scheduled runs are skipped with `INPUT_DRAFT` rather than typed into the box, which fails safe. Verified on Claude Code in tmux on 2026-12-03.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03
+
+---
+
+- **Assumption:** A schedule waits at most 120 minutes for a busy session, and Run now on a waiting schedule answers 202 at once.
+- **Why:** A schedule that waits longer than two hours should probably run at a different time. Holding an HTTP request open that long would hit proxy timeouts (Cloudflare closes at 100 seconds), so the run continues in the background and its result lands in `last_run`, as a timed run's does. One run per schedule at a time: a second request while one is waiting is skipped with `ALREADY_RUNNING`.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-03

@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - zod 3.25 → 4.6 (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized collections; no patched 3.x release). proxy-addr 2.0.8 (GHSA-jqcg-44mw-7w3h, IP spoofing through IPv4-mapped IPv6 trust subnets). `npm audit fix` for body-parser, qs and dev-only tooling. `npm audit` reports 0 vulnerabilities.
 
 ### Added
+- **Scheduled prompts can wait for a busy session** — set **wait up to (minutes)** on a schedule (0 to 120). ccfleet checks every 30 seconds and sends when claude is free, instead of skipping the run. Field `wait_minutes` in the API and MCP tools. Run now on such a schedule returns 202 `queued`.
 - **Other machines** — set `CCFLEET_PEERS` (and `CCFLEET_PEER_HEADERS` for Cloudflare Access or other auth) to list other ccfleet hosts. The dashboard shows each host's sessions and status in their own section. This server fetches them, so the browser never sees the peers' credentials. New endpoint `GET /api/peers`. (`lib/peers.js`)
 - **Hand-started sessions** — Claude sessions running in tmux that aren't tied to a project folder now appear as **Other Claude sessions in tmux**, and in `other_sessions` from `GET /api/sessions`.
 - **Restart a session if it stops** — opt-in per project in Settings. ccfleet checks every 30 seconds, restarts a stopped session after 10, 30, then 60 seconds, and gives up after more than three stops in ten minutes. A session stopped with ccfleet's Kill stays stopped. Projects show an **auto-restart** badge, and the detail page shows **restarting** or **auto-restart gave up**. (`lib/watchdog.js`)
@@ -43,6 +44,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Documentation
 - **Claude login** — the README explains which login sessions need, where the CLI stores it on an SSH-only machine, and why `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` must stay out of ccfleet's `.env`. `docs/ENV_VARS.md` lists both under "Variables that must not be set", and the runbook gains entries for `claude_auth: fail` and `claude_auth: degraded`.
+
+### Fixed
+- **Scheduled prompts no longer type into a draft** — a run now counts text typed into the input box, and not yet sent, as busy. Before, the prompt was appended to the draft and both were submitted. Claude Code's dimmed suggested prompt is told apart from real text. (`lib/paneState.js`)
 
 ## [0.9.6] — 2026-09-19
 
