@@ -46,6 +46,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Claude login** — the README explains which login sessions need, where the CLI stores it on an SSH-only machine, and why `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` must stay out of ccfleet's `.env`. `docs/ENV_VARS.md` lists both under "Variables that must not be set", and the runbook gains entries for `claude_auth: fail` and `claude_auth: degraded`.
 
 ### Fixed
+- **Reload works again** — it asked tmux for the pane with a session target and failed with "can't find pane". (`lib/tmux.js`)
 - **Scheduled prompts no longer type into a draft** — a run now counts text typed into the input box, and not yet sent, as busy. Before, the prompt was appended to the draft and both were submitted. Claude Code's dimmed suggested prompt is told apart from real text. (`lib/paneState.js`)
 
 ## [0.9.6] — 2026-09-19
