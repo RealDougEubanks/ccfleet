@@ -1040,3 +1040,38 @@ button.danger-outline { color: var(--danger-text); border-color: var(--danger-te
 }
 .check-field { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 14px; }
 .check-field input { width: 20px; height: 20px; }
+
+/* ---- terminal preview and pull requests ---- */
+
+.preview-panel summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.terminal {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  max-height: 420px;
+  overflow: auto;
+  background: #0b0d10;
+  color: #d8dde3;
+  border-radius: 8px;
+  font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre;
+}
+
+.pr-list { list-style: none; margin: 0; padding: 0; }
+.pr-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.pr-row:first-child { border-top: 0; }
+.pr-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pr-top a { color: var(--accent); font-weight: 600; }
+.pr-top .row-meta { flex: 0 1 auto; }
+.pr-title { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.status-badge.merged { background: var(--root1-bg); color: var(--root1-fg); }

@@ -1258,7 +1258,7 @@ function route() {
   const target = parseHash(window.location.hash);
   const same = target && state.detail && state.detail.root === target.root && state.detail.name === target.name;
   if (!same) {
-    state.detail = target ? { ...target, data: null, error: null, filter: 'all', expanded: new Set(), loading: false } : null;
+    state.detail = target ? { ...target, data: null, error: null, filter: 'all', expanded: new Set(), loading: false, previewOpen: true } : null;
   }
   el.listView.hidden = Boolean(target);
   el.detailView.hidden = !target;
@@ -1375,8 +1375,8 @@ function renderDetail() {
   const grid = elem('div', 'detail-grid');
   const left = elem('div', 'detail-col');
   const right = elem('div', 'detail-col');
-  left.append(renderActivity(data, d), renderAgents(data, d));
-  right.append(renderSchedules(data), renderFiles(data), renderConversations(data));
+  left.append(...[renderPreview(data, d), renderActivity(data, d), renderAgents(data, d)].filter(Boolean));
+  right.append(...[renderPullRequests(data), renderSchedules(data), renderFiles(data), renderConversations(data)].filter(Boolean));
   grid.append(left, right);
   nodes.push(grid);
 
@@ -1410,20 +1410,6 @@ function renderDetailHead(project, session, status, data) {
   if (data.files && data.files.branch) meta.push(data.files.branch);
   if (session) meta.push(`session up ${duration(session.started_at) || '–'}`);
   info.append(elem('p', 'row-meta', meta.filter(Boolean).join(' · ')));
-  if (conv && conv.pr_links.length) {
-    const prs = elem('p', 'row-meta pr-links');
-    prs.append(document.createTextNode('PRs: '));
-    for (const pr of conv.pr_links) {
-      if (!/^https:\/\//i.test(pr.url)) continue;
-      const a = elem('a', null, pr.number ? `#${pr.number}` : 'link');
-      a.href = pr.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      prs.append(a, document.createTextNode(' '));
-    }
-    info.append(prs);
-  }
-
   const actions = elem('div', 'detail-actions');
   if (session) {
     actions.append(focusKey(button('Open', 'primary', () => {
@@ -1607,6 +1593,62 @@ const RUN_LABEL = {
 
 function scheduleUrl(project, suffix = '') {
   return `/api/projects/${encodeURIComponent(project.name)}/schedules${suffix}?root=${encodeURIComponent(project.root)}`;
+}
+
+
+function renderPreview(data, d) {
+  if (!data.terminal_preview) return null;
+  const details = elem('details', 'detail-panel preview-panel');
+  details.open = d.previewOpen;
+  const summary = elem('summary', null, 'Terminal');
+  summary.dataset.fkey = 'preview';
+  details.append(summary);
+  details.addEventListener('toggle', () => { d.previewOpen = details.open; });
+  const pre = elem('pre', 'terminal', data.terminal_preview.join('\n') || ' ');
+  pre.setAttribute('aria-label', 'Last lines of the session\'s terminal');
+  pre.tabIndex = 0;
+  details.append(pre);
+  return details;
+}
+
+const PR_STATE_CLASS = { open: 'working', draft: '', merged: 'merged', closed: '' };
+
+function renderPullRequests(data) {
+  const prs = data.pull_requests || [];
+  if (!prs.length) return null;
+  const list = elem('ul', 'pr-list');
+  for (const pr of prs) {
+    const li = elem('li', 'pr-row');
+    const top = elem('div', 'pr-top');
+    const a = elem('a', null, `#${pr.number ?? '?'}`);
+    if (/^https:\/\//i.test(pr.url)) {
+      a.href = pr.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
+    top.append(a);
+    const st = pr.status;
+    if (st) {
+      top.append(elem('span', `status-badge ${PR_STATE_CLASS[st.state] || ''}`, st.state));
+      const c = st.checks;
+      const parts = [];
+      if (c.failed) parts.push(`${c.failed} failing`);
+      if (c.pending) parts.push(`${c.pending} running`);
+      if (c.passed) parts.push(`${c.passed} passed`);
+      top.append(elem('span', `row-meta${c.failed ? ' danger-text' : ''}`, parts.length ? `checks: ${parts.join(', ')}` : 'no checks'));
+      li.append(top);
+      if (st.title) li.append(elem('p', 'pr-title', st.title));
+    } else {
+      let note = 'checking…';
+      if (pr.error === 'GH_MISSING') note = 'install and log in to the GitHub CLI (gh) on the ccfleet host to see status';
+      else if (pr.error === 'GH_FAILED') note = 'status unavailable (gh failed)';
+      else if (pr.error === 'NOT_GITHUB') note = '';
+      if (note) top.append(elem('span', 'row-meta', note));
+      li.append(top);
+    }
+    list.append(li);
+  }
+  return panel('Pull requests', list);
 }
 
 function renderSchedules(data) {

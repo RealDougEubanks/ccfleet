@@ -7,8 +7,8 @@
 - [x] **Scheduled prompts** — done: cron schedules per project on the detail page, typed into the session with `tmux send-keys`, skipped when the session is busy.
 - [x] **MCP server for ccfleet** — done as a local stdio bridge (`bin/ccfleet-mcp.js`, `docs/mcp.md`). A remote `/mcp` endpoint can come later if claude.ai connectors are wanted.
 - [x] **Rename a project** — done: folder, Claude history with `cwd` rewritten, `~/.claude.json`, ccfleet state and the Remote Control name, with backup and rollback. Verified that `claude --continue` resumes the conversation after a rename.
-- [ ] **Terminal preview on the detail page** — the last 30 lines of the pane, read-only, control characters stripped, refreshed with the page.
-- [ ] **PR and CI status on the detail page** — for PRs a conversation opened, show open, merged or closed and the check results, using `gh` with a timeout and a short cache.
+- [x] **Terminal preview on the detail page** — done.
+- [x] **PR and CI status on the detail page** — done, via `gh` on the ccfleet host.
 - [ ] **Restart a session if it dies** — opt-in per project, meant for Start at boot sessions. Back off between restarts and mark the project failed after repeated crashes; never restart a session the user killed from the dashboard.
 - [ ] **Multi-machine view** — one dashboard showing the Claude sessions on other hosts too, including hosts that run a single Remote Control session in tmux today. Each host keeps its own auth; decide between a small ccfleet agent on each host and SSH from the main instance.
 - [ ] **iOS app** — native SwiftUI client for the ccfleet API, following Apple's HIG. Per-server custom request headers (Cloudflare Access service-token `CF-Access-Client-Id` / `CF-Access-Client-Secret`, or any header) stored in the Keychain, so it works through a Cloudflare tunnel outside the VPN. Session list with status, detail page, start, kill and Open in Claude. Separate repo.

@@ -20,7 +20,8 @@ const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
-const { parsePane } = require('./lib/paneState');
+const { parsePane, previewLines } = require('./lib/paneState');
+const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
@@ -547,7 +548,20 @@ app.get('/api/projects/:project_name/detail', async (req, res, next) => {
     const conflict = Boolean(listed && listed.session_conflict);
     // A session name shared by two projects can't be attributed to this one.
     const session = await ownSession(project);
-    if (session) session.activity = await sessionActivity(session);
+    let preview = null;
+    if (session && session.status === 'active') {
+      // One capture serves both the status and the preview.
+      try {
+        const pane = await tmux.capturePane(session.session_name);
+        session.activity = parsePane(pane);
+        preview = previewLines(pane);
+      } catch (err) {
+        logger.debug({ event: 'pane_capture_failed', session_name: session.session_name, code: err.code }, 'could not read session pane');
+        session.activity = { state: 'unknown', detail: null, done_at: null };
+      }
+    } else if (session) {
+      session.activity = await sessionActivity(session);
+    }
     const panePid = session && session.status === 'active'
       ? await tmux.panePid(project.sessionName).catch((err) => {
         logger.debug({ event: 'pane_pid_failed', session_name: project.sessionName, code: err.code }, 'could not read pane pid');
@@ -568,6 +582,8 @@ app.get('/api/projects/:project_name/detail', async (req, res, next) => {
       remote_control_name: remoteControlName,
       schedules: projectSchedules,
       ...detail,
+      terminal_preview: preview,
+      pull_requests: detail.conversation ? prStatuses(detail.conversation.pr_links.slice(-3).reverse(), logger) : [],
     });
   } catch (err) {
     if (sendLookupError(res, err)) return;
