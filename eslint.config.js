@@ -10,7 +10,7 @@ module.exports = [
 
   // Node.js: server, library modules, tests
   {
-    files: ['server.js', 'lib/**/*.js', 'test/**/*.js', 'scripts/**/*.js'],
+    files: ['server.js', 'lib/**/*.js', 'mcp/**/*.js', 'bin/**/*.js', 'test/**/*.js', 'scripts/**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',

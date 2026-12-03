@@ -234,6 +234,14 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 - git runs with no terminal, so it cannot ask for a password. For a private HTTPS repo, set up a credential helper for the account ccfleet runs as (`gh auth setup-git`, or the macOS keychain helper). For SSH, the key must load without a passphrase prompt and the host must already be in `known_hosts` (`ssh -T git@github.com` once, by hand).
 - Clones run in the background, up to three at a time, with a 30-minute limit each. The project shows **cloning…** until git finishes. If git fails, the partial folder is removed and the row shows **clone failed** with git's error for 15 minutes.
 
+## Scheduled prompts
+
+Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy or waiting for you. A schedule can also start the session first. Schedules are kept in `schedules.json` in the state directory.
+
+## Use ccfleet from Claude (MCP)
+
+`bin/ccfleet-mcp.js` is a local MCP server. Claude Desktop or Claude Code can use it to create, clone and list repos, start and stop sessions, set Start at boot and settings, and manage scheduled prompts. It talks to ccfleet over the same URL you use for the dashboard, with any Cloudflare Access headers you give it. See [docs/mcp.md](docs/mcp.md).
+
 ## ⚠ Warning: CLAUDE_SKIP_PERMISSIONS
 
 > **Do not set `CLAUDE_SKIP_PERMISSIONS=true` unless you fully understand what it does and accept all responsibility for the consequences.**
