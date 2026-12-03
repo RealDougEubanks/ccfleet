@@ -85,6 +85,30 @@
       </menu>
     </dialog>
 
+    <dialog id="schedule-dialog" class="form-dialog" aria-labelledby="schedule-dialog-title">
+      <form id="schedule-form" method="dialog">
+        <h3 id="schedule-dialog-title" class="env-dialog-title"></h3>
+        <p class="env-note">ccfleet types the prompt into the session when it comes due. A run is skipped if claude is working or waiting for you.</p>
+        <label class="field">
+          <span>Schedule (cron)</span>
+          <input id="schedule-cron" type="text" maxlength="100" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0 9 * * 1-5" />
+          <small>minute hour day month weekday, in this server's time zone. <code>0 9 * * 1-5</code> is 9:00 on weekdays; <code>*/30 * * * *</code> is every 30 minutes.</small>
+        </label>
+        <label class="field">
+          <span>Prompt</span>
+          <textarea id="schedule-prompt" maxlength="4000" rows="4" required spellcheck="true"></textarea>
+          <small>Sent as one line; line breaks become spaces.</small>
+        </label>
+        <label class="check-field"><input id="schedule-start" type="checkbox" /> Start the session first if it isn't running</label>
+        <label class="check-field"><input id="schedule-enabled" type="checkbox" checked /> Enabled</label>
+        <p id="schedule-error" class="dialog-error" role="alert" hidden></p>
+        <menu>
+          <button id="schedule-cancel" type="button">Cancel</button>
+          <button id="schedule-save" type="submit" class="primary">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
     <dialog id="settings-dialog" class="form-dialog" aria-labelledby="settings-dialog-title">
       <form id="settings-form" method="dialog">
         <h3 id="settings-dialog-title" class="env-dialog-title"></h3>
