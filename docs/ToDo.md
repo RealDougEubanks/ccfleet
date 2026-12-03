@@ -9,7 +9,7 @@
 - [x] **Rename a project** — done: folder, Claude history with `cwd` rewritten, `~/.claude.json`, ccfleet state and the Remote Control name, with backup and rollback. Verified that `claude --continue` resumes the conversation after a rename.
 - [x] **Terminal preview on the detail page** — done.
 - [x] **PR and CI status on the detail page** — done, via `gh` on the ccfleet host.
-- [ ] **Restart a session if it dies** — opt-in per project, meant for Start at boot sessions. Back off between restarts and mark the project failed after repeated crashes; never restart a session the user killed from the dashboard.
+- [x] **Restart a session if it dies** — done: opt-in per project in Settings, with backoff and a crash-loop limit; a ccfleet Kill is never undone. A session stopped outside ccfleet (`tmux kill-session`, `/exit`) is treated as a crash.
 - [ ] **Multi-machine view** — one dashboard showing the Claude sessions on other hosts too, including hosts that run a single Remote Control session in tmux today. Each host keeps its own auth; decide between a small ccfleet agent on each host and SSH from the main instance.
 - [ ] **iOS app** — native SwiftUI client for the ccfleet API, following Apple's HIG. Per-server custom request headers (Cloudflare Access service-token `CF-Access-Client-Id` / `CF-Access-Client-Secret`, or any header) stored in the Keychain, so it works through a Cloudflare tunnel outside the VPN. Session list with status, detail page, start, kill and Open in Claude. Separate repo.
 - [ ] **Usage per session** — tokens per conversation are on the detail page. Still open: a cost estimate, and totals across conversations or days.

@@ -26,6 +26,7 @@ const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
 const { renameProject } = require('./lib/rename');
+const { createWatchdog } = require('./lib/watchdog');
 const { resolveProjectIdentity } = require('./lib/git');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
@@ -470,6 +471,7 @@ app.post('/api/sessions', async (req, res, next) => {
 
     try {
       const result = await startProjectSession(project);
+      watchdog.noteStarted(project.key);
       const session = await tmux.getSession(result.sessionName);
       logger.info({
         event: 'session_created',
@@ -503,6 +505,9 @@ app.delete('/api/sessions/:session_name', async (req, res, next) => {
       return res.status(400).json({ error: 'invalid session name' });
     }
     try {
+      // Mark it first so the watchdog never restarts a session the user stopped.
+      const key = await projectKeyForSession(sessionName);
+      if (key) watchdog.noteKilled(key);
       await tmux.killSession(sessionName);
       logger.info({ event: 'session_killed', session_name: sessionName }, 'session killed');
       return res.status(204).end();
@@ -581,6 +586,7 @@ app.get('/api/projects/:project_name/detail', async (req, res, next) => {
       overrides,
       remote_control_name: remoteControlName,
       schedules: projectSchedules,
+      watchdog: watchdog.status(project.key),
       ...detail,
       terminal_preview: preview,
       pull_requests: detail.conversation ? prStatuses(detail.conversation.pr_links.slice(-3).reverse(), logger) : [],
@@ -809,6 +815,29 @@ const scheduler = createScheduler({
   sendPrompt: tmux.sendPrompt,
 });
 
+
+// ---- keep sessions running ----
+
+// Project keys with a running session, skipping clashing session names.
+async function runningProjectKeys() {
+  const [sessions, { projects }] = await Promise.all([tmux.listSessions(), listAllProjects(getRoots())]);
+  const live = new Set(sessions.map((x) => x.session_name));
+  return new Set(projects.filter((p) => !p.session_conflict && live.has(p.session_name)).map((p) => p.key));
+}
+
+async function projectKeyForSession(sessionName) {
+  const { projects } = await listAllProjects(getRoots());
+  const p = projects.find((x) => x.session_name === sessionName && !x.session_conflict);
+  return p ? p.key : null;
+}
+
+const watchdog = createWatchdog({
+  logger,
+  keepRunningKeys: async () => Object.entries(await projectSettings.listSettings()).filter(([, v]) => v.keep_running === true).map(([k]) => k),
+  runningKeys: runningProjectKeys,
+  startSession: (key) => startProjectSession(projectForKey(key)),
+});
+
 const SCHEDULE_ERRORS = {
   INVALID_SCHEDULE: 400,
   SCHEDULE_NOT_FOUND: 404,
@@ -916,6 +945,7 @@ async function moveCcfleetState(oldKey, newKey) {
       effort: settings.effort ?? null,
       skip_permissions: settings.skip_permissions ?? null,
       remote_control_name: settings.remote_control_name ?? null,
+      keep_running: settings.keep_running ?? null,
     });
     await projectSettings.clearSettings(oldKey);
   }
@@ -1219,6 +1249,7 @@ if (require.main === module) {
   app.listen(PORT, () => {
     logger.info({ event: 'startup', port: PORT, roots: getRoots().map((r) => ({ key: r.key, path: r.path })) }, 'ccfleet listening');
     scheduler.start();
+    watchdog.start();
     autostart.runAutostart({
       logger,
       projectExists: async (key) => {

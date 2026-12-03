@@ -159,6 +159,8 @@
             <option value="true">Off: --dangerously-skip-permissions</option>
           </select>
         </label>
+        <label class="check-field"><input id="settings-keep" type="checkbox" /> Restart the session if it stops</label>
+        <p class="env-note">ccfleet checks every 30 seconds and backs off between restarts. Killing the session from ccfleet stops it for good, and it gives up after repeated crashes.</p>
         <p id="settings-skip-warning" class="dialog-warning" hidden>With prompts off, claude can read, change and delete any file your account can reach in this project's session without asking.</p>
         <p id="settings-error" class="dialog-error" role="alert" hidden></p>
         <menu>

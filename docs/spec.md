@@ -295,6 +295,10 @@ Returns the global claude settings from the environment and every project's over
 
 A project with no overrides is absent from `projects`. A key missing from a project's entry inherits the default. 500 with `code` `SETTINGS_FILE_INVALID`, `SETTINGS_FILE_UNREADABLE`, or `INVALID_STATE_DIR` when the state file cannot be used.
 
+### Keeping sessions running
+
+With `keep_running: true` in a project's settings, a watchdog checks every 30 seconds. A session it has seen running that is gone is restarted after 10, 30, then 60 seconds. More than 3 stops in 10 minutes marks the project `failed` until it is started from ccfleet again. A session stopped with ccfleet's Kill (`DELETE /api/sessions/:name`) is never restarted. The detail response's `watchdog` field is `null` or `{ status: watching|restarting|failed|stopped_by_user, restarts, last_restart_at, error }`. The settings API's `remote_control_name` and `keep_running` fields may be omitted, which keeps their stored values.
+
 ### `PUT /api/projects/:project_name/settings`
 
 Replaces one project's overrides. Requires `Content-Type: application/json`. All three keys are required; `null` means "inherit the default".
@@ -507,7 +511,7 @@ Single-page app. Three sections, top to bottom:
 - Tapping "Start session" calls `POST /api/sessions`, then moves the project to the Active Sessions section
 - The **Start at boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.
-- **Settings** in every ⋯ menu opens a dialog with Model (text, blank = default), Effort, and Permission prompts (Default / On / Off). Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
+- **Settings** in every ⋯ menu opens a dialog with Model (text, blank = default), Name in Claude (the Remote Control name's project part, blank = git origin or folder name), Effort, Permission prompts (Default / On / Off) and **Restart the session if it stops**. Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
 - The menu item reads **Settings •** when the project has overrides. An outlined **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
 - **New repo** and **Clone repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
 - With two or more roots: a switcher above Active sessions (All plus one pill per root with its project count, remembered per browser in `localStorage`) filters both sections. New repo and Clone repo show a root picker that starts on the filtered root. With one root none of this appears.
