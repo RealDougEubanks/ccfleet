@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-16
+
 ### Security
 - zod 3.25 → 4.6 (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized collections; no patched 3.x release). proxy-addr 2.0.8 (GHSA-jqcg-44mw-7w3h, IP spoofing through IPv4-mapped IPv6 trust subnets). `npm audit fix` for body-parser, qs and dev-only tooling. `npm audit` reports 0 vulnerabilities.
 
@@ -47,6 +49,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Claude login** — the README explains which login sessions need, where the CLI stores it on an SSH-only machine, and why `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` must stay out of ccfleet's `.env`. `docs/ENV_VARS.md` lists both under "Variables that must not be set", and the runbook gains entries for `claude_auth: fail` and `claude_auth: degraded`.
 
 ### Fixed
+- The Docker image now includes `git`. Without it, new and cloned repos, git status and names taken from the git origin failed in the container.
+- The `docker pull` commands in the release notes named a tag that does not exist (`v0.9.6` instead of `0.9.6`) and an image name with capital letters, which Docker rejects.
 - **Trust prompt on first start under a symlinked root** — Claude resolves symlinks before it looks up trust and history, while ccfleet used the path from `.env`. With `~/git` linked to another disk, every new project stopped at the trust dialog, the detail page read the wrong history folder, and a rename left Claude's history behind. ccfleet now uses the real path. (`lib/claude.js`, `lib/projectDetail.js`, `lib/rename.js`)
 - A rename no longer splits transcript lines that contain U+2028 or U+2029.
 - A working session in a narrow pane, where the footer is cut to `esc to …`, was shown as idle and could be sent a scheduled prompt.

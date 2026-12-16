@@ -80,6 +80,13 @@ jobs:
             echo "No image inputs changed — skipping build."
           fi
 
+      # GitHub's runners come signed in to Docker Hub. When Docker Hub refuses
+      # that login every build fails, though the base image is public, so sign
+      # out and pull anonymously.
+      - name: Check Docker Hub access
+        if: steps.changes.outputs.build == 'true'
+        run: docker pull -q "$(awk '/^FROM/ {print $2; exit}' Dockerfile)" || docker logout
+
       - name: Build image
         if: steps.changes.outputs.build == 'true'
         run: docker build -t ccfleet:ci .
@@ -96,6 +103,7 @@ jobs:
           for i in $(seq 1 20); do
             if docker exec ccfleet-smoke wget -qO- http://localhost:3001/healthz >/dev/null 2>&1; then
               echo "healthz responded after ${i}s"
+              docker exec ccfleet-smoke sh -c 'git --version && tmux -V'
               docker rm -f ccfleet-smoke
               exit 0
             fi
