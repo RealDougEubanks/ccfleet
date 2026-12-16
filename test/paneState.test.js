@@ -136,3 +136,9 @@ test('hasDraft is false for empty, non-string or promptless input', () => {
   assert.equal(hasDraft(42), false);
   assert.equal(hasDraft('just output\nno prompt'), false);
 });
+
+test('parsePane reads a footer cut short by a narrow pane as working', () => {
+  for (const cut of ['esc to …', 'esc to inter…']) {
+    assert.equal(parsePane(`✻ Cooked for 5m · done 1:42 PM\n${FOOTER} · a plan · ${cut}`).state, 'working', cut);
+  }
+});

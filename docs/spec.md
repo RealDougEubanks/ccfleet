@@ -221,7 +221,7 @@ tmux new-session -d -s <safe_name> -c ~/git/<project_name> \
 - `originProjectName` is the last path segment of the `git remote get-url origin` URL with any trailing `.git` stripped (e.g. `https://github.com/RealDougEubanks/ClaudeMarketplace` → `ClaudeMarketplace`). If the project has no `origin` remote, the directory basename is used.
 - `--continue` is included only when `~/.claude/projects/<encoded-path>/` exists and contains at least one `.jsonl` file. Including `--continue` against a fresh project causes claude to exit at startup, so the existence check is mandatory.
 - The derived `originProjectName` is validated against `[a-zA-Z0-9._-]+` before being passed as a flag value.
-- Before launching, ccfleet writes `~/.claude.json` to mark `projects[<absolute-path>].hasTrustDialogAccepted = true` for the project. Without this, the first launch in a new project blocks indefinitely on claude's interactive workspace-trust dialog. Existing fields on the project entry are preserved.
+- Before launching, ccfleet writes `~/.claude.json` to mark `projects[<real-path>].hasTrustDialogAccepted = true` for the project, with symlinks in the path resolved as Claude does. Without this, the first launch in a new project blocks indefinitely on claude's interactive workspace-trust dialog. Existing fields on the project entry are preserved.
 
 ### `DELETE /api/sessions/:session_name`
 
@@ -402,20 +402,25 @@ Everything the project detail page shows, for one project (`?root=` as for other
 
 ### `POST /api/projects/:project_name/rename`
 
-Renames a project folder within its root (`?root=` as usual). Body: `{ "new_name": "app2", "update_claude_name": true }`.
+Renames a project folder within its root (`?root=` as usual). Body: `{ "new_name": "app2", "update_claude_name": true, "stop_session": false }`.
 
 The steps, in order:
 1. Back up `~/.claude.json` and every transcript into `<state dir>/rename-backups/<time>-<name>/` (APFS clones where possible). The last 10 backups are kept.
 2. Rename the folder.
 3. Move Claude's history folder (`~/.claude/projects/<encoded path>`) and rewrite each transcript line's `cwd` from the old path to the new one, keeping file times so `claude --continue` still picks the newest conversation.
 4. Move the project's entry in `~/.claude.json`.
-5. Move Start at boot, settings and scheduled prompts to the new key.
+5. Repair git worktree links that hold the old path.
+6. Move Start at boot, settings and scheduled prompts to the new key.
+
+Paths are resolved through symlinks first, because Claude records real paths. Transcripts and `~/.claude.json` may hold both the real path and the one in `.env`; both are replaced. Step 3 also updates the project's lines in `~/.claude/history.jsonl`.
+
+With `stop_session: true`, a running session is stopped before step 1 and started again after step 6. It is stopped only if claude is idle and the input box is empty, judged from the pane and from the status Claude records in `~/.claude/sessions/<pid>.json`. ccfleet waits up to 15 seconds for the process to exit before touching its files. If the rename fails, the session is started again under the old name.
 
 If step 2, 3 or 4 fails, the earlier steps are undone and the response is 500 with the backup location. With `update_claude_name` (default true) and a git origin whose repo name differs from both names, the new name is saved as the project's Remote Control name. Without an origin, the Remote Control name already follows the folder.
 
-Refused with 409 while a session is running for the old or new name, while either name is being cloned or renamed, when the new folder or its Claude history already exists, or when the new name's tmux session would clash with another project. 400 for an invalid or unchanged name, 404 for a missing project.
+Refused with 409 while a session is running and `stop_session` is not set (`SESSION_RUNNING`), when the session is busy (`SESSION_BUSY`), when the new name's tmux session is already running, while either name is being cloned or renamed, when the new folder or its Claude history already exists, or when the new name's tmux session would clash with another project. 400 for an invalid or unchanged name or a project folder that is itself a symlink or that ccfleet runs from, 404 for a missing project, 503 (`SESSION_STOP_TIMEOUT`) if claude does not exit in time; the session is then stopped and nothing is renamed.
 
-**Response:** `{ "project_name", "root", "key", "remote_control_name", "backup_dir", "history_moved", "transcripts_updated", "claude_json_updated", "ccfleet_state_moved" }`
+**Response:** `{ "project_name", "root", "key", "remote_control_name", "backup_dir", "history_moved", "transcripts_updated", "claude_json_updated", "ccfleet_state_moved", "worktrees_repaired", "session_stopped", "session_restarted" }`
 
 ### Scheduled prompts
 
@@ -531,7 +536,7 @@ Single-page app. Three sections, top to bottom:
 ### Start a Session
 - A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).
 - With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root settings** button. With one root, the projects are listed directly.
-- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings**, **Rename** and **Start at boot**. The detail page also has **Rename** when no session is running. The Rename dialog takes the new name and **Use the new name in Claude**, then opens the renamed project's page.
+- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings**, **Rename** and **Start at boot**. Active sessions and the detail page have **Rename** too; with a session running it is stopped and started again. The Rename dialog takes the new name and **Use the new name in Claude**, then opens the renamed project's page.
 - Tapping "Start session" calls `POST /api/sessions`, then moves the project to the Active Sessions section
 - The **Start at boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.

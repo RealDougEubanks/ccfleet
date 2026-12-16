@@ -131,7 +131,7 @@ test('tools call the right endpoints', async () => {
   assert.deepEqual(calls.at(-1), ['POST', '/api/projects/app/schedules?root=work', { cron: '0 9 * * *', prompt: 'hi' }]);
   assert.equal((await call('rename_project', { name: 'app', new_name: 'app2' }, client)).result.isError, true);
   await call('rename_project', { name: 'app', root: 'work', new_name: 'app2', confirm: true }, client);
-  assert.deepEqual(calls.at(-1), ['POST', '/api/projects/app/rename?root=work', { new_name: 'app2', update_claude_name: undefined }]);
+  assert.deepEqual(calls.at(-1), ['POST', '/api/projects/app/rename?root=work', { new_name: 'app2', update_claude_name: undefined, stop_session: undefined }]);
   r = await call('kill_session', { name: 'ghost', confirm: true }, client);
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /no project "ghost"/);

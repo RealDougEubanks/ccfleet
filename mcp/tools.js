@@ -119,9 +119,9 @@ const TOOLS = [
   },
   {
     name: 'rename_project',
-    description: 'Rename a project folder within its root. Moves Claude\'s history (so --continue still works), the ~/.claude.json entry, Start at boot, settings and schedules, with a backup. The session must not be running. By default the Remote Control name follows the new name.',
-    schema: z.object({ name, root, new_name: z.string().min(1).max(64), update_claude_name: z.boolean().optional(), confirm }).strict(),
-    run: (client, args) => client.post(projectPath(args, 'rename'), { new_name: args.new_name, update_claude_name: args.update_claude_name }),
+    description: 'Rename a project folder within its root. Moves Claude\'s history (so --continue still works), the ~/.claude.json entry, Start at boot, settings and schedules, with a backup. With a session running, set stop_session: true: the session is stopped, then started again under the new name. Refused if claude is working, waiting for an answer, or has unsent text in the input box. By default the Remote Control name follows the new name.',
+    schema: z.object({ name, root, new_name: z.string().min(1).max(64), update_claude_name: z.boolean().optional(), stop_session: z.boolean().optional(), confirm }).strict(),
+    run: (client, args) => client.post(projectPath(args, 'rename'), { new_name: args.new_name, update_claude_name: args.update_claude_name, stop_session: args.stop_session }),
   },
   {
     name: 'list_schedules',
