@@ -1107,7 +1107,7 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
     }
     let worktreesRepaired = null;
     try {
-      worktreesRepaired = await repairWorktrees(await claudePath(target.dir), [realOld, project.dir]);
+      worktreesRepaired = await repairWorktrees(await claudePath(target), [realOld, project.dir]);
     } catch (err) {
       logger.warn({ event: 'rename_worktree_repair_failed', project: target.key, code: err.code }, 'git worktree links were not repaired; run git worktree repair in the project');
     }
