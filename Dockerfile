@@ -19,10 +19,11 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22-alpine
 WORKDIR /app
-# Pull patched alpine packages on top of the base image, then add tmux.
+# Pull patched alpine packages on top of the base image, then add tmux and git.
 # The server shells out to the tmux client to manage sessions; the tmux
 # server itself runs on the host and is reachable via the socket bind-mount.
-RUN apk -U upgrade --no-cache && apk add --no-cache tmux
+# git is needed for new and cloned repos, git status and Remote Control names.
+RUN apk -U upgrade --no-cache && apk add --no-cache git tmux
 
 # Drop npm and npx from the runtime image. Dependencies are installed in the
 # deps stage and copied in; nothing past this point needs a package manager.

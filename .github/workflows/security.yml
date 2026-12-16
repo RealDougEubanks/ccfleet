@@ -85,6 +85,12 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
 
+      # GitHub's runners come signed in to Docker Hub. When Docker Hub refuses
+      # that login every build fails, though the base image is public, so sign
+      # out and pull anonymously.
+      - name: Check Docker Hub access
+        run: docker pull -q "$(awk '/^FROM/ {print $2; exit}' Dockerfile)" || docker logout
+
       - name: Build image
         run: docker build -t ccfleet:scan .
 

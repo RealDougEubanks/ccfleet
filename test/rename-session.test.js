@@ -112,6 +112,14 @@ test('a working session, or one with unsent text, is left alone', async () => {
   await assertUntouched();
 });
 
+test('a session whose process is not visible, as in a container, is left alone', async () => {
+  const gone = spawn('true');
+  await new Promise((resolve) => { gone.on('exit', resolve); });
+  await write('pid', String(gone.pid));
+  assert.equal((await rename({ stop_session: true })).body.code, 'SESSION_BUSY');
+  await assertUntouched();
+});
+
 test('a rename that would be refused does not stop the session', async () => {
   await fs.mkdir(path.join(disk, 'app2'));
   assert.equal((await rename({ stop_session: true })).body.code, 'RENAME_TARGET_EXISTS');
