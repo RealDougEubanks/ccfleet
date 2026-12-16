@@ -121,6 +121,7 @@ const el = {
   renameTitle: $('rename-dialog-title'),
   renameName: $('rename-name'),
   renameClaude: $('rename-claude'),
+  renameSession: $('rename-session'),
   renameError: $('rename-error'),
   renameSave: $('rename-save'),
   renameCancel: $('rename-cancel'),
@@ -599,6 +600,7 @@ function renderSessionRow(s) {
   items.push(
     { label: 'Edit .env', action: () => openEnvEditor(project) },
     { label: hasOverrides(project) ? 'Settings •' : 'Settings', action: () => openSettings(project) },
+    { label: 'Rename', action: () => openRename(project) },
     { node: renderAutostartToggle(project) },
     { label: 'Kill session', danger: true, action: () => killSession(s) },
   );
@@ -1539,9 +1541,9 @@ function renderDetailHead(project, session, status, data) {
   actions.append(
     focusKey(button(hasOverrides(project) ? 'Settings •' : 'Settings', null, () => openSettings(project)), 'settings'),
     focusKey(button('Edit .env', null, () => openEnvEditor(project)), 'env'),
+    focusKey(button('Rename', null, () => openRename(project)), 'rename'),
   );
   if (session) actions.append(focusKey(button('Kill session', 'danger', () => killSession(session)), 'kill'));
-  else actions.append(focusKey(button('Rename', null, () => openRename(project)), 'rename'));
 
   head.append(titleRow, info, actions);
   return head;
@@ -1887,12 +1889,15 @@ function deleteSchedule(project, s) {
 // ---- rename ----
 
 let renameProjectTarget = null;
+let renameStopsSession = false;
 
 function openRename(project) {
   renameProjectTarget = project;
   el.renameTitle.textContent = projectTitle(project, 'rename');
   el.renameName.value = project.name;
   el.renameClaude.checked = true;
+  renameStopsSession = state.sessions.some((s) => s.key === project.key);
+  el.renameSession.hidden = !renameStopsSession;
   setDialogError(el.renameError, '');
   el.renameSave.disabled = false;
   el.renameDialog.showModal();
@@ -1910,11 +1915,13 @@ el.renameForm.addEventListener('submit', async (e) => {
   try {
     const r = await api(projectUrl(project, 'rename'), {
       method: 'POST',
-      body: JSON.stringify({ new_name: newName, update_claude_name: el.renameClaude.checked }),
+      body: JSON.stringify({ new_name: newName, update_claude_name: el.renameClaude.checked, stop_session: renameStopsSession }),
     });
     el.renameDialog.close();
-    const note = r.ccfleet_state_moved ? '' : ' Some ccfleet settings did not move; check the log.';
-    showToast(`renamed to ${r.project_name}.${note}`, r.ccfleet_state_moved ? undefined : 'error');
+    const notes = [];
+    if (!r.ccfleet_state_moved) notes.push('Some ccfleet settings did not move; check the log.');
+    if (r.session_stopped && !r.session_restarted) notes.push('The session did not start again; start it by hand.');
+    showToast([`renamed to ${r.project_name}.`, ...notes].join(' '), notes.length ? 'error' : undefined);
     if (state.detail && state.detail.name === project.name && state.detail.root === project.root) {
       window.location.hash = detailHash({ name: r.project_name, root: r.root });
     }

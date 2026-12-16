@@ -25,10 +25,11 @@ const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
-const { renameProject } = require('./lib/rename');
+const { preflight, renameProject } = require('./lib/rename');
+const sessionStop = require('./lib/sessionStop');
 const { createWatchdog } = require('./lib/watchdog');
 const { createPeers, parsePeersConfig } = require('./lib/peers');
-const { resolveProjectIdentity } = require('./lib/git');
+const { repairWorktrees, resolveProjectIdentity } = require('./lib/git');
 const health = require('./lib/health');
 const autostart = require('./lib/autostart');
 const projectSettings = require('./lib/projectSettings');
@@ -38,7 +39,7 @@ const {
 } = require('./lib/roots');
 const { codedError, stateDir } = require('./lib/stateDir');
 const repos = require('./lib/repos');
-const { globalClaudeSettings } = require('./lib/claude');
+const { claudePath, globalClaudeSettings } = require('./lib/claude');
 const { isValidSessionName, isValidProjectName } = require('./lib/sanitize');
 
 const PORT = Number(process.env.PORT || 3001);
@@ -245,6 +246,7 @@ const createProjectSchema = z.object({
 const renameProjectSchema = z.object({
   new_name: z.string().min(1).max(64),
   update_claude_name: z.boolean().optional(),
+  stop_session: z.boolean().optional(),
 }).strict();
 
 const cloneProjectSchema = z.object({
@@ -715,6 +717,7 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
     if (!(await projectExistsOnDisk(project))) {
       return res.status(404).json({ error: 'project not found' });
     }
+    if (renaming.has(project.key)) throw codedError('PROJECT_BUSY', 'this project is being renamed');
     await assertNoSessionClash(project);
     await tmux.reloadSession(project);
     logger.info({ event: 'session_reloaded', project: project.name, root: project.root.key }, 'session reloaded to apply updated env');
@@ -722,7 +725,7 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
   } catch (err) {
     if (sendLookupError(res, err)) return;
     if (err.code === 'SESSION_NOT_FOUND') return res.status(404).json({ error: 'no active session for this project' });
-    if (err.code === 'SESSION_NAME_CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'SESSION_NAME_CONFLICT' || err.code === 'PROJECT_BUSY') return res.status(409).json({ error: err.message, code: err.code });
     if (LAUNCH_CONFIG_ERRORS.has(err.code)) return res.status(422).json({ error: err.message, code: err.code });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
     next(err);
@@ -1002,11 +1005,49 @@ async function moveCcfleetState(oldKey, newKey) {
   scheduler.replan();
 }
 
+// Stops a session that has nothing to lose, and returns once claude is gone.
+async function stopIdleSession(project) {
+  const session = await ownSession(project);
+  if (!session) throw codedError('PROJECT_BUSY', 'the session could not be matched to this project');
+  const { state } = await sessionActivity(session);
+  const pid = await tmux.panePid(project.sessionName);
+  const reason = sessionStop.busyReason({
+    state,
+    recorded: await sessionStop.recordedStatus(pid),
+    draft: state === 'idle' && hasDraft(await tmux.capturePane(project.sessionName, { escapes: true })),
+  });
+  if (reason) throw codedError('SESSION_BUSY', `not renamed: ${reason}`);
+  // Mark it first so the watchdog does not bring it back under the old name.
+  watchdog.noteKilled(project.key);
+  await tmux.killSession(project.sessionName);
+  logger.info({ event: 'session_killed', session_name: project.sessionName, reason: 'rename' }, 'session stopped for a rename');
+  if (pid && !(await sessionStop.waitForExit(pid))) {
+    throw codedError('SESSION_STOP_TIMEOUT', 'not renamed: the session was stopped but claude is still shutting down; try again in a moment, then start the session');
+  }
+}
+
+// Starts a session stopped for a rename. Skips startProjectSession, which
+// refuses while the rename lock is held.
+async function restartAfterRename(project) {
+  try {
+    await tmux.createSession(project);
+    watchdog.noteStarted(project.key);
+    logger.info({ event: 'session_created', session_name: project.sessionName, root: project.root.key, reason: 'rename' }, 'session started again after a rename');
+    return true;
+  } catch (err) {
+    logger.error({ event: 'rename_restart_failed', project: project.key, code: err.code }, 'could not start the session again after a rename');
+    return false;
+  }
+}
+
 const RENAME_ERRORS = {
   RENAME_INVALID: 400,
   RENAME_TARGET_EXISTS: 409,
   RENAME_HISTORY_EXISTS: 409,
   PROJECT_BUSY: 409,
+  SESSION_RUNNING: 409,
+  SESSION_BUSY: 409,
+  SESSION_STOP_TIMEOUT: 503,
   SESSION_NAME_CONFLICT: 409,
   PROJECT_NOT_FOUND: 404,
 };
@@ -1017,7 +1058,7 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
     const parsed = renameProjectSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'invalid request body' });
     const project = projectFromParams(req);
-    const { new_name: newName, update_claude_name: updateClaudeName = true } = parsed.data;
+    const { new_name: newName, update_claude_name: updateClaudeName = true, stop_session: stopSession = false } = parsed.data;
     if (!isValidProjectName(newName)) return res.status(400).json({ error: 'invalid new name' });
     if (newName === project.name) return res.status(400).json({ error: 'the new name is the same as the old one' });
     if (!(await projectExistsOnDisk(project))) return res.status(404).json({ error: 'project not found' });
@@ -1031,23 +1072,45 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
     if (renaming.has(project.key) || renaming.has(target.key) || repos.isCloning(project.key) || repos.isCloning(target.key)) {
       throw codedError('PROJECT_BUSY', 'this project is busy; try again in a moment');
     }
-    if ((await tmux.sessionExists(project.sessionName)) || (await tmux.sessionExists(target.sessionName))) {
-      throw codedError('PROJECT_BUSY', 'kill the session before renaming the project');
-    }
-    await assertNoSessionClash(target);
     lockedKeys = [project.key, target.key];
     for (const k of lockedKeys) renaming.add(k);
-
-    // The name Claude shows follows the folder unless the git origin sets it.
-    const originName = await resolveProjectIdentity(project.dir);
-    const result = await renameProject({
+    const sessionRunning = await tmux.sessionExists(project.sessionName);
+    if (sessionRunning && !stopSession) {
+      throw codedError('SESSION_RUNNING', 'a session is running; stop it first, or send stop_session to have it stopped and started again');
+    }
+    if (target.sessionName !== project.sessionName && (await tmux.sessionExists(target.sessionName))) {
+      throw codedError('PROJECT_BUSY', `a tmux session named "${target.sessionName}" is already running`);
+    }
+    await assertNoSessionClash(target);
+    const folders = {
       oldDir: project.dir,
       newDir: target.dir,
       claudeHome: path.join(os.homedir(), '.claude'),
-      claudeJson: path.join(os.homedir(), '.claude.json'),
-      backupRoot: path.join(stateDir(), 'rename-backups'),
-      logger,
-    });
+    };
+    // Everything that can refuse the rename runs before the session is touched.
+    const { realOld } = await preflight(folders);
+
+    // The name Claude shows follows the folder unless the git origin sets it.
+    const originName = await resolveProjectIdentity(project.dir);
+    if (sessionRunning) await stopIdleSession(project);
+    let result;
+    try {
+      result = await renameProject({
+        ...folders,
+        claudeJson: path.join(os.homedir(), '.claude.json'),
+        backupRoot: path.join(stateDir(), 'rename-backups'),
+        logger,
+      });
+    } catch (err) {
+      if (sessionRunning) await restartAfterRename(project);
+      throw err;
+    }
+    let worktreesRepaired = null;
+    try {
+      worktreesRepaired = await repairWorktrees(await claudePath(target), [realOld, project.dir]);
+    } catch (err) {
+      logger.warn({ event: 'rename_worktree_repair_failed', project: target.key, code: err.code }, 'git worktree links were not repaired; run git worktree repair in the project');
+    }
     let stateMoved = true;
     try {
       await moveCcfleetState(project.key, target.key);
@@ -1066,8 +1129,9 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
       logger.error({ event: 'rename_state_move_failed', from: project.key, to: target.key, code: err.code }, 'project renamed but ccfleet settings were not all moved');
     }
     const remoteControlName = await tmux.remoteControlNameFor(target).catch(() => null);
+    const sessionRestarted = sessionRunning ? await restartAfterRename(target) : false;
     logger.info({
-      event: 'project_renamed', from: project.key, to: target.key, history_moved: result.history_moved,
+      event: 'project_renamed', session_restarted: sessionRestarted, worktrees_repaired: worktreesRepaired, from: project.key, to: target.key, history_moved: result.history_moved,
       transcripts_updated: result.transcripts_updated, claude_json_updated: result.claude_json_updated, state_moved: stateMoved, ip: req.ip,
     }, 'project renamed');
     res.json({
@@ -1078,6 +1142,9 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
       ...result,
       backup_dir: displayPath(result.backup_dir),
       ccfleet_state_moved: stateMoved,
+      worktrees_repaired: worktreesRepaired,
+      session_stopped: sessionRunning,
+      session_restarted: sessionRestarted,
     });
   } catch (err) {
     if (sendLookupError(res, err)) return;

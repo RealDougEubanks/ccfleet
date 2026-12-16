@@ -8,6 +8,7 @@ const path = require('path');
 const {
   buildClaudeCommand,
   buildRemoteControlName,
+  claudePath,
   encodeProjectPath,
   ensureProjectTrusted,
   globalClaudeSettings,
@@ -372,4 +373,32 @@ test('ensureProjectTrusted throws on malformed JSON instead of clobbering', asyn
   await fs.writeFile(path.join(home, '.claude.json'), '{ not valid json');
 
   await assert.rejects(() => ensureProjectTrusted('/tmp/x'));
+});
+
+// ---- roots reached through a symlink ----
+
+test('trust and history use the real path when the root is a symlink', async (t) => {
+  const home = await fs.realpath(await fakeHome(t));
+  const realDir = path.join(home, 'disk', 'app');
+  await fs.mkdir(realDir, { recursive: true });
+  await fs.symlink(path.join(home, 'disk'), path.join(home, 'git'));
+  const linked = path.join(home, 'git', 'app');
+  const root = { path: path.join(home, 'git') };
+  const dir = await claudePath({ dir: linked, root });
+  assert.equal(dir, realDir);
+  await assert.rejects(claudePath({ dir: path.join(home, 'disk', 'app'), root }), { code: 'INVALID_PROJECT' });
+  assert.equal(await claudePath({ dir: path.join(root.path, 'new'), root }), path.join(root.path, 'new'));
+
+  // Trust on the link path alone does not count: Claude never reads it.
+  await fs.writeFile(path.join(home, '.claude.json'), JSON.stringify({ projects: { [linked]: { hasTrustDialogAccepted: true } } }));
+  assert.equal(await ensureProjectTrusted(dir), true);
+  const config = JSON.parse(await fs.readFile(path.join(home, '.claude.json'), 'utf8'));
+  assert.equal(config.projects[realDir].hasTrustDialogAccepted, true);
+  assert.equal(await ensureProjectTrusted(dir), false);
+
+  assert.equal(await hasExistingSession(dir), false);
+  const history = path.join(home, '.claude', 'projects', encodeProjectPath(realDir));
+  await fs.mkdir(history, { recursive: true });
+  await fs.writeFile(path.join(history, 'a.jsonl'), '{}\n');
+  assert.equal(await hasExistingSession(dir), true);
 });
