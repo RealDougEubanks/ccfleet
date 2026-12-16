@@ -40,6 +40,12 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
 
+      # GitHub's runners come signed in to Docker Hub. When Docker Hub refuses
+      # that login every build fails, though the base image is public, so sign
+      # out and pull anonymously.
+      - name: Check Docker Hub access
+        run: docker pull -q "$(awk '/^FROM/ {print $2; exit}' Dockerfile)" || docker logout
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
