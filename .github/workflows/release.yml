@@ -80,6 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           if gh release view "$TAG" &>/dev/null; then
@@ -91,7 +92,9 @@ jobs:
               --verify-tag
           fi
 
-          # Append Docker pull instructions to the release body.
+          # Append Docker pull instructions to the release body. Image names must
+          # be lowercase, and the semver image tag has no leading v.
+          IMAGE="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/ccfleet"
           EXISTING=$(gh release view "$TAG" --json body -q '.body')
-          DOCKER_NOTES=$(printf '\n## Docker image\n\n```bash\ndocker pull ghcr.io/${{ github.repository_owner }}/ccfleet:%s\n# or pin to this exact build:\ndocker pull ghcr.io/${{ github.repository_owner }}/ccfleet@%s\n```' "$TAG" "$DIGEST")
+          DOCKER_NOTES=$(printf '\n## Docker image\n\n```bash\ndocker pull %s:%s\n# or pin to this exact build:\ndocker pull %s@%s\n```' "$IMAGE" "${TAG#v}" "$IMAGE" "$DIGEST")
           gh release edit "$TAG" --notes "${EXISTING}${DOCKER_NOTES}"

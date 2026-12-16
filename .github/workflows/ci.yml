@@ -96,6 +96,7 @@ jobs:
           for i in $(seq 1 20); do
             if docker exec ccfleet-smoke wget -qO- http://localhost:3001/healthz >/dev/null 2>&1; then
               echo "healthz responded after ${i}s"
+              docker exec ccfleet-smoke sh -c 'git --version && tmux -V'
               docker rm -f ccfleet-smoke
               exit 0
             fi

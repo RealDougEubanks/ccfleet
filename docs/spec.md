@@ -414,7 +414,7 @@ The steps, in order:
 
 Paths are resolved through symlinks first, because Claude records real paths. Transcripts and `~/.claude.json` may hold both the real path and the one in `.env`; both are replaced. Step 3 also updates the project's lines in `~/.claude/history.jsonl`.
 
-With `stop_session: true`, a running session is stopped before step 1 and started again after step 6. It is stopped only if claude is idle and the input box is empty, judged from the pane and from the status Claude records in `~/.claude/sessions/<pid>.json`. ccfleet waits up to 15 seconds for the process to exit before touching its files. If the rename fails, the session is started again under the old name.
+With `stop_session: true`, a running session is stopped before step 1 and started again after step 6. It is stopped only if claude is idle and the input box is empty, judged from the pane and from the status Claude records in `~/.claude/sessions/<pid>.json`. ccfleet waits up to 15 seconds for the process to exit before touching its files. If it cannot see the process at all, as in a container, it refuses. If the rename fails, the session is started again under the old name.
 
 If step 2, 3 or 4 fails, the earlier steps are undone and the response is 500 with the backup location. With `update_claude_name` (default true) and a git origin whose repo name differs from both names, the new name is saved as the project's Remote Control name. Without an origin, the Remote Control name already follows the folder.
 

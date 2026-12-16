@@ -1011,6 +1011,11 @@ async function stopIdleSession(project) {
   if (!session) throw codedError('PROJECT_BUSY', 'the session could not be matched to this project');
   const { state } = await sessionActivity(session);
   const pid = await tmux.panePid(project.sessionName);
+  // In a container the pid belongs to the host, so claude's exit could not be
+  // seen and its files might be moved while it still writes them.
+  if (!pid || !sessionStop.isRunning(pid)) {
+    throw codedError('SESSION_BUSY', 'not renamed: ccfleet cannot see the session\'s process, which is normal in Docker; stop the session first');
+  }
   const reason = sessionStop.busyReason({
     state,
     recorded: await sessionStop.recordedStatus(pid),
