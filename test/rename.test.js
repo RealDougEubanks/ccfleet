@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const os = require('os');
 const path = require('path');
-const { renameProject, rewriteCwd } = require('../lib/rename');
+const { preflight, renameProject, rewritePaths } = require('../lib/rename');
 const { encodeProjectPath } = require('../lib/claude');
 
 let tmp;
@@ -91,23 +91,75 @@ test('renameProject refuses an existing target folder or history and changes not
 });
 
 test('renameProject rolls everything back when a later step fails', async () => {
-  const { main } = await seedHistory();
+  const { main, old } = await seedHistory();
   const before = await fs.readFile(main, 'utf8');
   await fs.writeFile(ctx.claudeJson, '{not json');
+  const prompts = path.join(ctx.claudeHome, 'history.jsonl');
+  const promptLines = `${JSON.stringify({ display: 'hi', project: ctx.oldDir })}\n`;
+  await fs.writeFile(prompts, promptLines);
   await assert.rejects(renameProject(ctx), { code: 'RENAME_FAILED' });
   await fs.stat(ctx.oldDir);
   await assert.rejects(fs.stat(ctx.newDir), { code: 'ENOENT' });
   assert.equal(await fs.readFile(main, 'utf8'), before);
+  assert.equal((await fs.stat(main)).mtime.getTime(), old.getTime());
+  assert.equal(await fs.readFile(prompts, 'utf8'), promptLines);
   await assert.rejects(fs.stat(historyOf(ctx.newDir)), { code: 'ENOENT' });
   assert.equal(await fs.readFile(ctx.claudeJson, 'utf8'), '{not json');
 });
 
-test('rewriteCwd escapes paths as JSON and leaves files without matches alone', async () => {
+test('rewritePaths escapes paths as JSON and leaves files without matches alone', async () => {
   const file = path.join(tmp, 'q.jsonl');
   const oldDir = '/tmp/we"ird';
   await fs.writeFile(file, `${line(oldDir)}\n${line('/other')}\n`);
-  assert.equal(await rewriteCwd(file, oldDir, '/tmp/new'), 1);
+  assert.equal(await rewritePaths(file, [oldDir], '/tmp/new'), 1);
   assert.equal(JSON.parse((await fs.readFile(file, 'utf8')).split('\n')[0]).cwd, '/tmp/new');
-  assert.equal(await rewriteCwd(file, '/nomatch', '/x'), 0);
+  assert.equal(await rewritePaths(file, ['/nomatch'], '/x'), 0);
   assert.deepEqual((await fs.readdir(tmp)).filter((n) => n.endsWith('.tmp')), []);
+});
+
+test('rewritePaths keeps U+2028, U+2029 and lines longer than one read intact', async () => {
+  const file = path.join(tmp, 'sep.jsonl');
+  const text = `a\u2028b\u2029c${'é'.repeat(200 * 1024)}`;
+  await fs.writeFile(file, `${line('/old', { text })}\n${line('/old/sub')}`);
+  assert.equal(await rewritePaths(file, ['/old'], '/new'), 2);
+  assert.equal(await fs.readFile(file, 'utf8'), `${line('/new', { text })}\n${line('/new/sub')}`);
+});
+
+// ---- a root reached through a symlink (~/git moved to another disk) ----
+
+test('renameProject through a symlinked root moves what Claude keyed by the real path', async () => {
+  const link = path.join(tmp, 'link');
+  await fs.symlink(ctx.root, link);
+  const { main } = await seedHistory();
+  const linkOld = path.join(link, 'old-app');
+  // A transcript from before the move still names the old location.
+  await fs.appendFile(main, `${line(linkOld)}\n`);
+  await fs.writeFile(ctx.claudeJson, JSON.stringify({
+    projects: { [linkOld]: { hasTrustDialogAccepted: true }, [ctx.oldDir]: { hasTrustDialogAccepted: true, lastCost: 1 } },
+    githubRepoPaths: { 'me/app': [ctx.oldDir, linkOld, '/elsewhere'] },
+  }));
+  await fs.writeFile(path.join(ctx.claudeHome, 'history.jsonl'), `${JSON.stringify({ project: ctx.oldDir })}\n${JSON.stringify({ project: '/other' })}\n`);
+
+  const r = await renameProject({ ...ctx, oldDir: linkOld, newDir: path.join(link, 'new-app') });
+  assert.equal(r.history_moved, true);
+  const moved = await fs.readFile(path.join(historyOf(ctx.newDir), path.basename(main)), 'utf8');
+  assert.equal(JSON.parse(moved.split('\n')[0]).cwd, ctx.newDir);
+  assert.equal(JSON.parse(moved.trim().split('\n').at(-1)).cwd, ctx.newDir);
+  const cfg = JSON.parse(await fs.readFile(ctx.claudeJson, 'utf8'));
+  assert.deepEqual(cfg.projects, { [ctx.newDir]: { hasTrustDialogAccepted: true, lastCost: 1 } });
+  assert.deepEqual(cfg.githubRepoPaths, { 'me/app': [ctx.newDir, '/elsewhere'] });
+  const prompts = (await fs.readFile(path.join(ctx.claudeHome, 'history.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l).project);
+  assert.deepEqual(prompts, [ctx.newDir, '/other']);
+});
+
+test('renameProject refuses a project folder that is itself a symlink', async () => {
+  const link = path.join(ctx.root, 'linked');
+  await fs.symlink(ctx.oldDir, link);
+  await assert.rejects(renameProject({ ...ctx, oldDir: link }), { code: 'RENAME_INVALID' });
+  await fs.lstat(link);
+});
+
+test('preflight refuses the folder ccfleet runs from', async () => {
+  await assert.rejects(preflight({ ...ctx, ccfleetDir: ctx.oldDir }), { code: 'RENAME_INVALID' });
+  await preflight({ ...ctx, ccfleetDir: `${ctx.oldDir}-other` });
 });

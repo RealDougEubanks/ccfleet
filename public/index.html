@@ -131,6 +131,7 @@
           <small>Letters, digits, dot, underscore and dash.</small>
         </label>
         <label class="check-field"><input id="rename-claude" type="checkbox" checked /> Use the new name in Claude (Remote Control)</label>
+        <p id="rename-session" class="env-note" hidden>This project has a session running. ccfleet stops it, renames the folder, then starts it again in the same conversation. Commands left running in the background stop too. Nothing happens if claude is working or the input box holds unsent text.</p>
         <p id="rename-error" class="dialog-error" role="alert" hidden></p>
         <menu>
           <button id="rename-cancel" type="button">Cancel</button>

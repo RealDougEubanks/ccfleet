@@ -261,3 +261,17 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** A schedule that waits longer than two hours should probably run at a different time. Holding an HTTP request open that long would hit proxy timeouts (Cloudflare closes at 100 seconds), so the run continues in the background and its result lands in `last_run`, as a timed run's does. One run per schedule at a time: a second request while one is waiting is skipped with `ALREADY_RUNNING`.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-03
+
+---
+
+- **Assumption:** A session may be stopped for a rename only when the pane looks idle, its input box is empty, and Claude's own `~/.claude/sessions/<pid>.json` does not say otherwise.
+- **Why:** The pane alone misreads a working session when the footer is cut short. The session file is not a documented interface, so it can only add a refusal: if it is missing or unreadable, the pane decides. Commands Claude left running in the background may not show in either place, so the dialog says they stop too. ccfleet waits for the process to exit because Claude still writes its transcript and `~/.claude.json` on the way out, and those writes would land under the old path.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-16
+
+---
+
+- **Assumption:** Trust and history are looked up by the project's real path, resolved on each use rather than once at startup.
+- **Why:** Claude keys both by its working directory with symlinks resolved. The disk behind a symlinked root may mount after ccfleet starts, so a path resolved at startup could be wrong until the next restart. Roots keep the path from `.env` for display and for containment checks.
+- **Recorded by:** Claude (Opus 5.5)
+- **Date:** 2026-12-16
