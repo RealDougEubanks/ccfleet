@@ -318,3 +318,24 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** The ntfy topic and the token are secrets, and an alert may carry a project name. A self-hosted server on a VPN over plain http is refused; put it behind TLS or run it on the same host. The destination is read from the environment at startup, never from a request, and redirects are not followed, so the feature cannot be used to reach other hosts. Before sending, ccfleet checks that the session still needs input, because `PermissionRequest` also fires for calls that Claude Code goes on to deny by itself. That check needs a tmux session.
 - **Recorded by:** Claude (Opus 5.6)
 - **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The dashboard shows each session as a stoplight with no measure of progress.
+- **Why:** A session has a state, not a finish line. Position, a symbol and a text label carry the same meaning as the color. Lights keep name order instead of sorting by urgency, so each project stays in one place; the "Needs you" list is the sorted view.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The dashboard counts output tokens only.
+- **Why:** Cache reads make up most input tokens and grow with every tool call, so a total would mostly show conversation length. Output is closer to work done.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** A question is answered in Claude or the terminal; the dashboard has no answer buttons yet.
+- **Why:** Answering from the page means pressing keys in a live dialog that may have changed since it was drawn. That needs its own check that the dialog is still the same one.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21

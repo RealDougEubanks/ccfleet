@@ -162,3 +162,23 @@ test('parsePane can leave dialogs out of consideration', () => {
   const { state, done_at: doneAt } = parsePane(text, { dialogs: false });
   assert.deepEqual([state, doneAt], ['idle', '5:21 PM']);
 });
+
+test('parsePane sees work from the spinner when the footer has no room for "esc to interrupt"', () => {
+  const rule = '─'.repeat(60);
+  const screen = (spinner) => [
+    '⏺ Running the tests', spinner, '  ⎿  Tip: Use /btw to ask a side question', rule, '❯ ', rule,
+    '  Opus 5.6 · 5h 9% · 7d 2%', '  ⏵⏵ bypass permissions on (shift+tab to cycle) · ⧉ a long artifact title ·',
+  ].join('\n');
+  for (const spinner of ['✶ Bloviating… (10m 55s · ↓ 52.6k tokens)', '· Thinking… (4s)', '✻ Fixing the parser… (1h 2m 3s · ↑ 9 tokens)']) {
+    const pane = parsePane(screen(spinner));
+    assert.equal(pane.state, 'working', spinner);
+    assert.ok(pane.detail, spinner);
+  }
+  assert.equal(parsePane(screen('✻ Brewed for 6m 37s · done 5:21 PM')).state, 'idle');
+  assert.equal(parsePane(screen('* a list item… (see above)')).state, 'idle');
+});
+
+test('parsePane ignores a spinner line far up in the conversation', () => {
+  const text = ['✶ Bloviating… (10s)', ...Array.from({ length: 20 }, (_, i) => `line ${i}`), '─'.repeat(60), '❯ ', '─'.repeat(60)].join('\n');
+  assert.equal(parsePane(text).state, 'idle');
+});

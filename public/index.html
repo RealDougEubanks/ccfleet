@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>ccfleet</title>
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
   </head>
   <body>
     <header class="topbar">
@@ -15,14 +17,27 @@
         <span id="stat-mem" class="stat" title="Memory usage"></span>
         <span id="stat-disk" class="stat" title="Disk usage"></span>
       </div>
+      <nav class="main-nav" aria-label="Main">
+        <a id="nav-dashboard" href="#/">Dashboard</a>
+        <a id="nav-lights" href="#/lights">Light board</a>
+        <a id="nav-projects" href="#/projects">Projects</a>
+      </nav>
       <div class="meta">
+        <label class="visually-hidden" for="theme-select">Theme</label>
+        <select id="theme-select">
+          <option value="system">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
         <button id="refresh" type="button" aria-label="refresh">refresh</button>
       </div>
     </header>
 
     <main>
       <div id="detail-view" class="detail-view" hidden></div>
-      <div id="list-view">
+      <div id="dashboard-view" class="dashboard" hidden></div>
+      <div id="board-view" class="board" hidden></div>
+      <div id="list-view" hidden>
         <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
 
         <section aria-labelledby="active-heading">
@@ -289,6 +304,7 @@
       <small id="last-refreshed"></small>
     </footer>
 
+    <script src="/dashboard.js" defer></script>
     <script src="/app.js" defer></script>
   </body>
 </html>

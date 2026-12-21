@@ -10,6 +10,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Event feed** — `GET /api/events` lists what happened in each session, with filters and paging, and `GET /api/events/stream` sends new events live. It covers the hook's events and what ccfleet does itself: sessions created, killed, reloaded and restarted, schedule runs and renames. Prompt and reply text is never stored. History is kept for 30 days and under 5 MB by default. (`lib/eventFeed.js`, `lib/eventStore.js`)
 - **Phone alerts** — off by default. Set `CCFLEET_ALERT_PROVIDER` to `ntfy` or `webhook` to be told when a session needs input and, if you want, when a long turn finishes. The project name is sent only with `CCFLEET_ALERT_INCLUDE_PROJECT=true`. (`lib/alerts.js`)
 - Sessions in `GET /api/sessions` include `pane_pid`.
+- **Dashboard** — the start page is now an overview: a stoplight for every running session, the list of what needs you, recent changes, a timeline of the day, machine health, output tokens and a few awards. It updates as events arrive. The project list moved to **Projects** (`#/projects`). (`public/dashboard.js`, `lib/overview.js`, `lib/lights.js`, `lib/dayTimeline.js`)
+- **Light board** — one large stoplight per session, with a wall mode for a spare screen (`#/lights`). Red: stopped until you answer. Yellow: a pull request is ready or failing, or Claude has exited. Green: working. Dark: idle.
+- `GET /api/overview` and `GET /api/overview/today`, the data behind both pages.
+- `input_received` event: a session that was waiting has moved on. Claude Code has no hook for this, so ccfleet checks a session every 5 seconds while it waits. (`lib/waitWatcher.js`)
+- Theme menu: light, dark, or follow the device.
+
+### Changed
+- Merged and closed pull requests are checked on GitHub once an hour instead of once a minute.
+
+### Fixed
+- A working session was shown as idle when other footer items pushed "esc to interrupt" off the screen, so a scheduled prompt could be typed into it mid-turn. ccfleet now also reads the spinner line. (`lib/paneState.js`)
 
 ## [0.10.0] — 2026-12-16
 

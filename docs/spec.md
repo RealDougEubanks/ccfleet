@@ -488,6 +488,7 @@ An event:
 | `session_reloaded` | `ccfleet` | | `user` |
 | `schedule_run` | `ccfleet` | | the run's `result`, such as `sent` or `skipped_busy` |
 | `project_renamed` | `ccfleet` | | `null` |
+| `input_received` | `ccfleet` | | `null`. The session stopped waiting; its `claude_session_id` is set. Seen within about 5 seconds. |
 
 One permission prompt can give two `needs_input` events: `PermissionRequest` fires at once, and `Notification` follows after about six seconds without an answer.
 
@@ -526,6 +527,41 @@ node bin/ccfleet-install-hook.js --uninstall   # remove it
 `--settings <file>` picks another settings file. Add `--state-dir <dir>` if the ccfleet service sets `CCFLEET_STATE_DIR`. Other hooks and settings are kept, the old file is saved next to it as `settings.json.ccfleet-backup-<time>`, and running it again changes nothing. Run it again after moving the ccfleet checkout.
 
 Hooks run in the background, so Claude doesn't wait for them; only `SessionEnd` is waited for, because Claude exits right after it. The script gives up after a second, prints nothing and always exits 0. If ccfleet is down, the event is lost and the pane is used. `Interrupt` needs Claude Code 2.1.335 or later. Under Docker the hook does not work, because a claude on the host does not reach the container over loopback; status then comes from the pane.
+
+### Dashboard data
+
+#### `GET /api/overview`
+
+One light per session of a listed project, in name order. Projects that share a session name are left out.
+
+```json
+{
+  "lights": [{
+    "key": "work/api", "name": "api", "root": "work", "session_name": "work-api",
+    "color": "yellow", "label": "PR ready", "pull_request": { "number": 58, "url": "https://github.com/…/pull/58" },
+    "detail": null, "since": "2026-06-01T09:00:00.000Z", "subagents": 0
+  }],
+  "counts": { "red": 0, "yellow": 1, "green": 0, "off": 0 },
+  "at": "2026-06-01T10:00:00.000Z"
+}
+```
+
+| `color` | When |
+|---|---|
+| `red` | The session needs input. `label` says what for. |
+| `green` | Claude is working. `subagents` counts those that are running. |
+| `yellow` | Idle, with an open pull request whose checks failed or have all finished; or Claude has exited; or the status can't be read. |
+| `off` | Idle. |
+
+Only the last three pull requests of the current conversation are looked at, through `gh`. Results are shared between clients for 2 seconds, or until the next event.
+
+#### `GET /api/overview/today`
+
+The day since midnight, server time: `from`, `to`, `projects` (each with `segments` of `working` and `waiting`, `working_ms`, `waiting_ms`, `longest_turn_ms`, `longest_wait_ms`, `turns_finished`, `most_subagents`), `waiting_ms`, `awards`, `schedules` (`ran`, `failed`, `skipped`), `tokens` (`project`, `output_tokens`, `partial`) and `ccfleet_started_at`.
+
+- Segments come from the event feed, so they need the hook. A turn whose end was missed stops at the project's last event unless the session is still working.
+- `tokens` covers running sessions, subagents included, and is refreshed every 5 minutes. `partial` means a transcript was too big to read whole, so the number is a minimum.
+- Shared between clients for 30 seconds.
 
 ### Phone alerts
 
@@ -705,6 +741,10 @@ ccfleet/
 │   ├── eventSchema.js   ← event types, reason codes, hook payload schema
 │   ├── eventStore.js    ← events.jsonl history
 │   ├── eventStream.js   ← Server-Sent Events
+│   ├── waitWatcher.js   ← notices when a question was answered
+│   ├── overview.js      ← data for the dashboard and light board
+│   ├── lights.js        ← session status to stoplight
+│   ├── dayTimeline.js   ← events to working and waiting times
 │   ├── sessionStatus.js ← hook-reported status, combined with the pane
 │   ├── projectLocator.js ← working directory to project
 │   ├── hookEndpoint.js  ← port and token file for the hook script
@@ -713,7 +753,10 @@ ccfleet/
 │   └── auth.js          ← basic auth middleware
 ├── public/
 │   ├── index.html
-│   ├── app.js
+│   ├── app.js           ← Projects list, project page, dialogs
+│   ├── dashboard.js     ← Dashboard and light board
+│   ├── dashboard.css
+│   ├── theme.js
 │   └── style.css
 ├── ecosystem.config.js  ← PM2 config (retained for fallback; launchd is primary)
 ├── launchd/             ← macOS LaunchDaemon plists
