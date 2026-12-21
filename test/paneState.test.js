@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { MAX_DETAIL_LENGTH, hasDraft, parsePane } = require('../lib/paneState');
+const { MAX_DETAIL_LENGTH, canShowDialog, hasDraft, parsePane } = require('../lib/paneState');
 
 const RULE = '────────────────────────────────────────';
 const PLAN = { five_hour_pct: null, seven_day_pct: 10 };
@@ -141,4 +141,24 @@ test('parsePane reads a footer cut short by a narrow pane as working', () => {
   for (const cut of ['esc to …', 'esc to inter…']) {
     assert.equal(parsePane(`✻ Cooked for 5m · done 1:42 PM\n${FOOTER} · a plan · ${cut}`).state, 'working', cut);
   }
+});
+
+test('canShowDialog tells a dialog from a reply that asks a question', () => {
+  const question = '⏺ Done. Do you want to proceed with more?';
+  assert.equal(canShowDialog(pane(question)), false);
+  assert.equal(canShowDialog([question, RULE, '❯ a draft', '  second line', RULE, FOOTER].join('\n')), false);
+  assert.equal(canShowDialog([question, 'narrow pane', `${FOOTER} · esc to interrupt`].join('\n')), false);
+  // A dialog takes the place of the input box, whatever was said before it.
+  const dialog = [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+  assert.equal(canShowDialog([question, RULE, ...dialog].join('\n')), true);
+  assert.equal(canShowDialog(['the footer says "esc to interrupt"', ...Array(6).fill('text'), RULE, ...dialog].join('\n')), true);
+  assert.equal(canShowDialog([RULE, '❯ old box', RULE, ...Array(7).fill('text'), ...dialog].join('\n')), true);
+  assert.equal(canShowDialog(null), false);
+});
+
+test('parsePane can leave dialogs out of consideration', () => {
+  const text = pane('⏺ Do you want to proceed?', '✻ Brewed for 1s · done 5:21 PM');
+  assert.equal(parsePane(text).state, 'needs_input');
+  const { state, done_at: doneAt } = parsePane(text, { dialogs: false });
+  assert.deepEqual([state, doneAt], ['idle', '5:21 PM']);
 });

@@ -21,6 +21,8 @@ process.env.CCFLEET_ROOTS = '';
 // Present but empty so the developer's LOG_FILE cannot send test logs into
 // the real ccfleet log.
 process.env.LOG_FILE = '';
+// Same for alerts: a test must never send a real one.
+process.env.CCFLEET_ALERT_PROVIDER = '';
 // The suite makes more requests in a minute than the default limit allows.
 process.env.RATE_LIMIT_PER_MINUTE = '100000';
 delete process.env.BASIC_AUTH_USER;
@@ -1112,6 +1114,8 @@ test('POST /api/projects/:name/rename renames the folder and moves ccfleet state
     assert.deepEqual(settings.projects.renamed, { effort: 'high' });
     assert.equal(settings.projects.renme, undefined);
     assert.equal((await (await get('/api/projects/renamed/schedules')).json()).schedules.length, 1);
+    const { events } = await (await get('/api/events?type=project_renamed&project=renamed')).json();
+    assert.deepEqual(events.map((e) => e.previous_project), ['renme']);
   } finally {
     process.env.HOME = realHome;
     await put('/api/projects/renamed/autostart', { enabled: false });
@@ -1175,5 +1179,28 @@ test('GET /api/peers lists configured peers and /api/sessions adds other_session
     assert.match(bad.config_error, /CCFLEET_PEERS/);
   } finally {
     delete process.env.CCFLEET_PEERS;
+  }
+});
+
+// ---- event feed ---------------------------------------------------------------
+
+test('GET /api/events is served uncached and refuses bad filters', async () => {
+  const res = await get('/api/events');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('cache-control'), /no-store/);
+  const body = await res.json();
+  assert.ok(Array.isArray(body.events));
+  assert.equal(body.next_cursor, null);
+  assert.equal((await get('/api/events?limit=9999')).status, 400);
+});
+
+test('POST /api/hooks/claude needs the token, whatever the dashboard auth is', async () => {
+  await app.locals.eventFeed.start(server.address().port);
+  try {
+    const res = await post('/api/hooks/claude', { hook_event_name: 'Stop', session_id: 's', cwd: tmpGitRoot });
+    assert.equal(res.status, 401);
+    assert.equal((await res.json()).code, 'UNAUTHORIZED');
+  } finally {
+    await app.locals.eventFeed.stop();
   }
 });

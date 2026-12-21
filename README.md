@@ -238,6 +238,17 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 
 Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy, waiting for you, or you have typed something you haven't sent. A schedule can instead wait up to two hours for the session to be free, and can start the session first. Schedules are kept in `schedules.json` in the state directory.
 
+## Exact status and phone alerts
+
+By default ccfleet reads each session's status from its terminal. To have Claude Code report it instead, add ccfleet's hook to your Claude Code settings:
+
+```bash
+node bin/ccfleet-install-hook.js --dry-run   # show the change first
+node bin/ccfleet-install-hook.js
+```
+
+The hook also fills the event feed (`GET /api/events`) and makes phone alerts possible through ntfy or a webhook. Alerts are off until you configure them; see [docs/ENV_VARS.md](docs/ENV_VARS.md#phone-alerts). The hook sends no prompt or reply text. Details are in [docs/spec.md](docs/spec.md#event-feed).
+
 ## Use ccfleet from Claude (MCP)
 
 `bin/ccfleet-mcp.js` is a local MCP server. Claude Desktop or Claude Code can use it to create, clone and list repos, start and stop sessions, set Start at boot and settings, and manage scheduled prompts. It talks to ccfleet over the same URL you use for the dashboard, with any Cloudflare Access headers you give it. See [docs/mcp.md](docs/mcp.md).

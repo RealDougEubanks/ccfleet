@@ -32,6 +32,13 @@ cp .env.example .env
 | `LOG_LEVEL` | no | `info` | `pino` log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) | `lib/logger.js` |
 | `RATE_LIMIT_PER_MINUTE` | no | `600` | API requests allowed per client IP per minute. Each open dashboard tab polls about 72 a minute. Must be a whole number from 1 to 100000. Rate-limit trips are logged as `rate_limit_tripped` warnings | `server.js` |
 | `CCFLEET_STATE_DIR` | no | macOS: `~/Library/Application Support/ccfleet`; elsewhere: `$XDG_STATE_HOME/ccfleet` or `~/.local/state/ccfleet` | Absolute path where ccfleet keeps its own state (`autostart.json`, `project-settings.json`, `roots.json`). A relative path is rejected. Set it under Docker to a mounted volume so the Start at boot list and per-project settings survive container recreation | `lib/stateDir.js` |
+| `CCFLEET_EVENTS_RETENTION_DAYS` | no | `30` | Days the event history is kept (1–365). Read at startup only; an invalid value stops ccfleet | `lib/eventStore.js` |
+| `CCFLEET_EVENTS_MAX_MB` | no | `5` | Largest size of `events.jsonl` (1–100). The oldest events are dropped first. The history is also held in memory. Read at startup only; an invalid value stops ccfleet | `lib/eventStore.js` |
+| `CCFLEET_ALERT_PROVIDER` | no | unset (alerts off) | `ntfy` or `webhook`. See [Phone alerts](#phone-alerts) | `lib/alerts.js` |
+| `CCFLEET_ALERT_URL` | with a provider | — | The ntfy topic URL (`https://ntfy.sh/<topic>`) or the webhook URL. Must be `https`; `http` is accepted for localhost only. No credentials in the URL | `lib/alerts.js` |
+| `CCFLEET_ALERT_TOKEN` | no | — | Sent as `Authorization: Bearer <token>` | `lib/alerts.js` |
+| `CCFLEET_ALERT_INCLUDE_PROJECT` | no | `false` | `true` puts the project's name in the alert. It then leaves this machine and passes through the alert service | `lib/alerts.js` |
+| `CCFLEET_ALERT_LONG_TURN_MINUTES` | no | `0` (off) | Also alert when a turn that took at least this many minutes finishes (0–1440) | `lib/alerts.js` |
 | `BASIC_AUTH_USER` | no | — | Username for optional HTTP Basic authentication. Both this and `BASIC_AUTH_PASS` must be set to enable basic auth | `lib/auth.js` |
 | `BASIC_AUTH_PASS` | no | — | Password for optional HTTP Basic authentication | `lib/auth.js` |
 | `GIT_SSH_COMMAND` | no | `ssh -o BatchMode=yes` for clones | Standard git variable. When set, dashboard clones use it as-is instead of ccfleet's default. Keep `BatchMode=yes` in it, or an unknown host key or passphrase prompt will hang the clone until its 30-minute limit | `lib/repos.js` |
@@ -44,6 +51,17 @@ cp .env.example .env
 | `ANTHROPIC_API_KEY` | Same effect, billed to the API account instead of the subscription. |
 
 ccfleet passes its environment to every session it starts, so anything in its `.env` reaches claude. See [Claude login](../README.md#claude-login).
+
+## Phone alerts
+
+Alerts need the Claude Code hook: run `node bin/ccfleet-install-hook.js`. Then set, for example:
+
+```
+CCFLEET_ALERT_PROVIDER=ntfy
+CCFLEET_ALERT_URL=https://ntfy.sh/<long random topic>
+```
+
+Anyone who knows an ntfy.sh topic can read it, so pick a random one or use a server with access control and `CCFLEET_ALERT_TOKEN`. Alert settings are read at startup, so restart ccfleet after a change; **Reload config** does not apply them. An invalid setting leaves alerts off and logs a `config_error` that names the variable. Like everything in `.env`, these values are visible to the sessions ccfleet starts.
 
 ## Optional Basic Authentication
 
