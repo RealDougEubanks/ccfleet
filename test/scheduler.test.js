@@ -157,3 +157,13 @@ test('runNow records a failure when the input box cannot be read', async () => {
   assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'failed', error_code: 'TMUX_FAILED' });
   assert.equal(calls.sent.length, 0);
 });
+
+test('each run is reported with its result', async () => {
+  const seen = [];
+  for (const state of ['idle', 'working']) {
+    const { deps } = harness({ state });
+    deps.onRun = (key, result) => seen.push([key, result]);
+    await createScheduler(deps).runNow(schedule());
+  }
+  assert.deepEqual(seen, [['app', 'sent'], ['app', 'skipped_busy']]);
+});

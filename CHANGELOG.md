@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Exact session status from Claude Code hooks** — `node bin/ccfleet-install-hook.js` adds a hook to your Claude Code settings that tells ccfleet when a turn starts, needs input or finishes. The installer keeps other hooks, backs the file up, and has `--dry-run` and `--uninstall`. `activity` in the API gains `source`, `since` and `reason`. Without the hook, or when an event was missed, status is read from the terminal as before. (`bin/ccfleet-hook.js`, `lib/sessionStatus.js`, `lib/hookInstaller.js`)
+- **Event feed** — `GET /api/events` lists what happened in each session, with filters and paging, and `GET /api/events/stream` sends new events live. It covers the hook's events and what ccfleet does itself: sessions created, killed, reloaded and restarted, schedule runs and renames. Prompt and reply text is never stored. History is kept for 30 days and under 5 MB by default. (`lib/eventFeed.js`, `lib/eventStore.js`)
+- **Phone alerts** — off by default. Set `CCFLEET_ALERT_PROVIDER` to `ntfy` or `webhook` to be told when a session needs input and, if you want, when a long turn finishes. The project name is sent only with `CCFLEET_ALERT_INCLUDE_PROJECT=true`. (`lib/alerts.js`)
+- Sessions in `GET /api/sessions` include `pane_pid`.
+
 ## [0.10.0] — 2026-12-16
 
 ### Security

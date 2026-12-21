@@ -33,7 +33,7 @@ exit 0
 `, { mode: 0o755 });
 Object.assign(process.env, {
   HOME: tmp, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, GIT_ROOT: link, CCFLEET_ROOTS: '',
-  CCFLEET_STATE_DIR: path.join(tmp, 'state'), LOG_FILE: '', REMOTE_CONTROL_PREFIX: 'TestHost', CCFLEET_PEERS: '',
+  CCFLEET_STATE_DIR: path.join(tmp, 'state'), LOG_FILE: '', REMOTE_CONTROL_PREFIX: 'TestHost', CCFLEET_PEERS: '', CCFLEET_ALERT_PROVIDER: '',
 });
 delete process.env.BASIC_AUTH_USER;
 delete process.env.BASIC_AUTH_PASS;
@@ -91,6 +91,8 @@ test('an idle session is stopped, the project renamed, and the session continued
   assert.match(started, /--continue/);
   const cfg = JSON.parse(await fs.readFile(path.join(tmp, '.claude.json'), 'utf8'));
   assert.equal(cfg.projects[path.join(disk, 'app2')].hasTrustDialogAccepted, true);
+  const { events } = await (await fetch(`http://127.0.0.1:${server.address().port}/api/events?limit=3`)).json();
+  assert.deepEqual(events.map((e) => [e.type, e.project, e.reason]).reverse(), [['session_killed', 'app', 'rename'], ['project_renamed', 'app2', null], ['session_created', 'app2', 'rename']]);
 });
 
 test('without stop_session a running session refuses the rename', async () => {

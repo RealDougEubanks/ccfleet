@@ -20,7 +20,8 @@ const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
-const { hasDraft, parsePane, previewLines } = require('./lib/paneState');
+const { hasDraft, previewLines } = require('./lib/paneState');
+const { createEventFeed } = require('./lib/eventFeed');
 const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
@@ -71,6 +72,23 @@ process.on('uncaughtException', (err) => {
   logger.fatal({ event: 'uncaught_exception', err: err.message, stack: err.stack }, 'uncaught exception — exiting');
   process.exit(1);
 });
+
+// ---- event feed ----
+
+let eventFeed;
+try {
+  eventFeed = createEventFeed({ logger, currentActivity: activityForEvent });
+} catch (err) {
+  logger.error({ event: 'config_error', code: err.code }, err.message);
+  process.exit(1);
+}
+
+// What the session that sent a hook event is doing now, or null when its
+// Claude is not in a tmux session.
+async function activityForEvent(event) {
+  const session = (await tmux.listSessions()).find((s) => eventFeed.isFrom(s, event));
+  return session ? sessionActivity(session) : null;
+}
 
 // ---- mutable config — updated by POST /api/system/reload ----
 
@@ -139,6 +157,10 @@ app.use(pinoHttp({ logger, customLogLevel: (req, res, err) => {
   if (res.statusCode >= 400) return 'warn';
   return 'info';
 }}));
+
+// Claude Code hooks post here. It has its own loopback check, token, rate
+// limit and body limit, so it sits ahead of the ones for the dashboard.
+app.use('/api/hooks/claude', eventFeed.intake);
 
 // 64kb accommodates .env files; all routes enforce tighter limits via Zod schemas.
 app.use(express.json({ limit: '64kb' }));
@@ -338,10 +360,13 @@ async function assertNoSessionClash(project) {
 // Keys of projects being renamed; nothing may start a session for them.
 const renaming = new Set();
 
-async function startProjectSession(project) {
+// `via` says who asked: user, autostart, schedule or watchdog.
+async function startProjectSession(project, via) {
   if (renaming.has(project.key)) throw codedError('PROJECT_BUSY', 'this project is being renamed');
   await assertNoSessionClash(project);
-  return tmux.createSession(project);
+  const result = await tmux.createSession(project);
+  eventFeed.record(via === 'watchdog' ? 'session_restarted' : 'session_created', project.key, { reason: via });
+  return result;
 }
 
 // Checks a new repo name before any folder is made: it must not be, or hold,
@@ -351,6 +376,8 @@ async function assertCanCreate(rootKey, name) {
 }
 
 // ---- API routes ----
+
+app.use('/api/events', eventFeed.api);
 
 const SAFE_URL_RE = /^https?:\/\//i;
 const ROOT_COLORS = 6;
@@ -431,15 +458,19 @@ app.get('/api/projects', async (_req, res, next) => {
   }
 });
 
-// What the session is doing, read from its pane. A pane that can't be read,
-// or a session whose claude has exited to a shell, reports that plainly.
+function activityWithoutPane(state) {
+  return { state, detail: null, done_at: null, source: 'pane', since: null, reason: null };
+}
+
+// What the session is doing, from its hooks and its pane. A pane that can't
+// be read, or a session whose claude has exited to a shell, reports that plainly.
 async function sessionActivity(session) {
-  if (session.status !== 'active') return { state: session.status === 'idle' ? 'exited' : 'unknown', detail: null, done_at: null };
+  if (session.status !== 'active') return activityWithoutPane(session.status === 'idle' ? 'exited' : 'unknown');
   try {
-    return parsePane(await tmux.capturePane(session.session_name));
+    return eventFeed.activity(session, await tmux.capturePane(session.session_name));
   } catch (err) {
     logger.debug({ event: 'pane_capture_failed', session_name: session.session_name, code: err.code }, 'could not read session pane');
-    return { state: 'unknown', detail: null, done_at: null };
+    return activityWithoutPane('unknown');
   }
 }
 
@@ -486,7 +517,7 @@ app.post('/api/sessions', async (req, res, next) => {
     }
 
     try {
-      const result = await startProjectSession(project);
+      const result = await startProjectSession(project, 'user');
       watchdog.noteStarted(project.key);
       const session = await tmux.getSession(result.sessionName);
       logger.info({
@@ -525,6 +556,7 @@ app.delete('/api/sessions/:session_name', async (req, res, next) => {
       const key = await projectKeyForSession(sessionName);
       if (key) watchdog.noteKilled(key);
       await tmux.killSession(sessionName);
+      if (key) eventFeed.record('session_killed', key, { reason: 'user' });
       logger.info({ event: 'session_killed', session_name: sessionName }, 'session killed');
       return res.status(204).end();
     } catch (err) {
@@ -574,11 +606,11 @@ app.get('/api/projects/:project_name/detail', async (req, res, next) => {
       // One capture serves both the status and the preview.
       try {
         const pane = await tmux.capturePane(session.session_name);
-        session.activity = parsePane(pane);
+        session.activity = eventFeed.activity(session, pane);
         preview = previewLines(pane);
       } catch (err) {
         logger.debug({ event: 'pane_capture_failed', session_name: session.session_name, code: err.code }, 'could not read session pane');
-        session.activity = { state: 'unknown', detail: null, done_at: null };
+        session.activity = activityWithoutPane('unknown');
       }
     } else if (session) {
       session.activity = await sessionActivity(session);
@@ -720,6 +752,7 @@ app.post('/api/projects/:project_name/sessions/reload', requireJson, async (req,
     if (renaming.has(project.key)) throw codedError('PROJECT_BUSY', 'this project is being renamed');
     await assertNoSessionClash(project);
     await tmux.reloadSession(project);
+    eventFeed.record('session_reloaded', project.key, { reason: 'user' });
     logger.info({ event: 'session_reloaded', project: project.name, root: project.root.key }, 'session reloaded to apply updated env');
     res.json({ ok: true });
   } catch (err) {
@@ -858,8 +891,9 @@ const scheduler = createScheduler({
   getSession: ownSession,
   readActivity: sessionActivity,
   hasDraft: async (session) => hasDraft(await tmux.capturePane(session.session_name, { escapes: true })),
-  startSession: startProjectSession,
+  startSession: (project) => startProjectSession(project, 'schedule'),
   sendPrompt: tmux.sendPrompt,
+  onRun: (key, result) => eventFeed.record('schedule_run', key, { reason: result }),
 });
 
 
@@ -882,7 +916,7 @@ const watchdog = createWatchdog({
   logger,
   keepRunningKeys: async () => Object.entries(await projectSettings.listSettings()).filter(([, v]) => v.keep_running === true).map(([k]) => k),
   runningKeys: runningProjectKeys,
-  startSession: (key) => startProjectSession(projectForKey(key)),
+  startSession: (key) => startProjectSession(projectForKey(key), 'watchdog'),
 });
 
 const SCHEDULE_ERRORS = {
@@ -1025,6 +1059,7 @@ async function stopIdleSession(project) {
   // Mark it first so the watchdog does not bring it back under the old name.
   watchdog.noteKilled(project.key);
   await tmux.killSession(project.sessionName);
+  eventFeed.record('session_killed', project.key, { reason: 'rename' });
   logger.info({ event: 'session_killed', session_name: project.sessionName, reason: 'rename' }, 'session stopped for a rename');
   if (pid && !(await sessionStop.waitForExit(pid))) {
     throw codedError('SESSION_STOP_TIMEOUT', 'not renamed: the session was stopped but claude is still shutting down; try again in a moment, then start the session');
@@ -1036,6 +1071,7 @@ async function stopIdleSession(project) {
 async function restartAfterRename(project) {
   try {
     await tmux.createSession(project);
+    eventFeed.record('session_created', project.key, { reason: 'rename' });
     watchdog.noteStarted(project.key);
     logger.info({ event: 'session_created', session_name: project.sessionName, root: project.root.key, reason: 'rename' }, 'session started again after a rename');
     return true;
@@ -1133,6 +1169,7 @@ app.post('/api/projects/:project_name/rename', requireJson, async (req, res, nex
       stateMoved = false;
       logger.error({ event: 'rename_state_move_failed', from: project.key, to: target.key, code: err.code }, 'project renamed but ccfleet settings were not all moved');
     }
+    eventFeed.record('project_renamed', target.key, { previousProject: project.key });
     const remoteControlName = await tmux.remoteControlNameFor(target).catch(() => null);
     const sessionRestarted = sessionRunning ? await restartAfterRename(target) : false;
     logger.info({
@@ -1369,6 +1406,7 @@ app.use((err, req, res, _next) => {
 if (require.main === module) {
   app.listen(PORT, () => {
     logger.info({ event: 'startup', port: PORT, roots: getRoots().map((r) => ({ key: r.key, path: r.path })) }, 'ccfleet listening');
+    eventFeed.start(PORT);
     scheduler.start();
     watchdog.start();
     autostart.runAutostart({
@@ -1381,9 +1419,11 @@ if (require.main === module) {
           throw err;
         }
       },
-      createSession: (key) => startProjectSession(projectForKey(key)),
+      createSession: (key) => startProjectSession(projectForKey(key), 'autostart'),
     });
   });
 }
+
+app.locals.eventFeed = eventFeed;
 
 module.exports = app;

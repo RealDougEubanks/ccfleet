@@ -19,10 +19,11 @@
 
 ## Backlog (later)
 
-- [ ] **Hook-based session status** — an optional Claude Code hook that reports status to ccfleet, replacing pane parsing when present. Would also make needs-input alerts exact.
+- [x] **Hook-based session status** — done: `bin/ccfleet-install-hook.js` adds the hook, events are kept in an event feed (`/api/events`), and the pane is the fallback. Still open: showing the feed in the dashboard, starting schedules from events, and hooks from sessions outside the container when ccfleet runs in Docker.
 - [ ] **Major dependency upgrades** (from Dependabot #16, closed): Express 5 (route path syntax, `req.query` is a getter, promise-aware handlers), dotenv 18, express-rate-limit 8, pino 10 and pino-http 11. Do them in one branch with the full server suite, since Express 5 changes how routes and errors behave.
 - [ ] **Remote Control names across roots** — a non-default root's sessions are named `<prefix>-<root>-<origin>`, which can equal a default-root project whose origin is literally `<root>-<origin>`. Rare, but both sessions then show the same name in the Claude apps. Fix by including the root for every root or using a separator origins can't contain; either renames existing sessions in the apps, so ship it with a release note.
-- [ ] **Phone notifications** when a session needs input (Pushover, ntfy or Slack webhook).
+- [x] **Phone notifications** — done for ntfy and a JSON webhook. Pushover and Slack need their own payloads and are not supported.
+- [ ] **Alert provider in `/health`** — a wrong alert URL or token shows only as `alert_failed` in the log.
 - [ ] **Last-activity preview** — the session's last line of output on its card.
 - [ ] **Git status per project** — branch, uncommitted changes, ahead/behind.
 - [ ] **Pinned projects** at the top of the project search.
