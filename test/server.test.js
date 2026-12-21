@@ -1204,3 +1204,15 @@ test('POST /api/hooks/claude needs the token, whatever the dashboard auth is', a
     await app.locals.eventFeed.stop();
   }
 });
+
+test('GET /api/overview and /api/overview/today answer without sessions and are not cached', async () => {
+  const lights = await get('/api/overview');
+  assert.equal(lights.status, 200);
+  assert.match(lights.headers.get('cache-control'), /no-store/);
+  const body = await lights.json();
+  assert.ok(Array.isArray(body.lights));
+  assert.deepEqual(Object.keys(body.counts), ['red', 'yellow', 'green', 'off']);
+  const today = await (await get('/api/overview/today')).json();
+  assert.ok(Array.isArray(today.projects));
+  assert.ok(Date.parse(today.from) <= Date.parse(today.to));
+});

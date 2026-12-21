@@ -22,6 +22,7 @@ const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
 const { hasDraft, previewLines } = require('./lib/paneState');
 const { createEventFeed } = require('./lib/eventFeed');
+const { createOverview } = require('./lib/overview');
 const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
@@ -77,7 +78,7 @@ process.on('uncaughtException', (err) => {
 
 let eventFeed;
 try {
-  eventFeed = createEventFeed({ logger, currentActivity: activityForEvent });
+  eventFeed = createEventFeed({ logger, currentActivity: activityForEvent, onEvent: () => overview.changed() });
 } catch (err) {
   logger.error({ event: 'config_error', code: err.code }, err.message);
   process.exit(1);
@@ -474,29 +475,63 @@ async function sessionActivity(session) {
   }
 }
 
+// Every session with what it is doing now: those of listed projects, and
+// Claude sessions started by hand in tmux.
+async function fleetSessions() {
+  const [allSessions, { projects }] = await Promise.all([
+    tmux.listSessions(),
+    listAllProjects(getRoots()),
+  ]);
+  // Index by session name to recover the real folder name and root:
+  // PropagateHosting.com runs as PropagateHosting_com, and a project in
+  // root "work" runs as work-<name>.
+  const projectBySession = new Map();
+  for (const p of projects) if (!projectBySession.has(p.session_name)) projectBySession.set(p.session_name, p);
+  const sessions = allSessions
+    .filter((s) => projectBySession.has(s.session_name))
+    .map((s) => {
+      const p = projectBySession.get(s.session_name);
+      return { ...s, project_name: p.name, root: p.root, key: p.key, session_conflict: p.session_conflict };
+    });
+  // Claude sessions started by hand in tmux, not tied to a project.
+  const others = allSessions
+    .filter((s) => !projectBySession.has(s.session_name) && s.current_command === 'claude')
+    .map((s) => ({ ...s, project_name: null, root: null }));
+  await Promise.all([...sessions, ...others].map(async (s) => { s.activity = await sessionActivity(s); }));
+  return { sessions, others };
+}
+
 app.get('/api/sessions', async (_req, res, next) => {
   try {
-    const [allSessions, { projects }] = await Promise.all([
-      tmux.listSessions(),
-      listAllProjects(getRoots()),
-    ]);
-    // Index by session name to recover the real folder name and root:
-    // PropagateHosting.com runs as PropagateHosting_com, and a project in
-    // root "work" runs as work-<name>.
-    const projectBySession = new Map();
-    for (const p of projects) if (!projectBySession.has(p.session_name)) projectBySession.set(p.session_name, p);
-    const sessions = allSessions
-      .filter((s) => projectBySession.has(s.session_name))
-      .map((s) => {
-        const p = projectBySession.get(s.session_name);
-        return { ...s, project_name: p.name, root: p.root, key: p.key, session_conflict: p.session_conflict };
-      });
-    // Claude sessions started by hand in tmux, not tied to a project.
-    const others = allSessions
-      .filter((s) => !projectBySession.has(s.session_name) && s.current_command === 'claude')
-      .map((s) => ({ ...s, project_name: null, root: null }));
-    await Promise.all([...sessions, ...others].map(async (s) => { s.activity = await sessionActivity(s); }));
+    const { sessions, others } = await fleetSessions();
     res.json({ sessions, other_sessions: others });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- dashboard ----
+
+const overview = createOverview({
+  // Two projects that share a session name can't be told apart; leave both out.
+  sessions: async () => (await fleetSessions()).sessions.filter((s) => !s.session_conflict),
+  projectForKey,
+  prStatuses,
+  history: eventFeed.history,
+  logger,
+});
+
+app.get('/api/overview', async (_req, res, next) => {
+  try {
+    res.json(await overview.lights());
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/overview/today', async (_req, res, next) => {
+  try {
+    res.json(await overview.day());
   } catch (err) {
     next(err);
   }

@@ -10,6 +10,12 @@ generated-by: doc-refresh skill
 
 > **SECURITY:** ccfleet has no built-in authentication. Access control is provided by Cloudflare Access (JumpCloud SAML) when accessed remotely, and by network trust on the local LAN. Never expose port `3001` directly to the public internet. See [`SECURITY.md`](SECURITY.md).
 
+## The dashboard
+
+The start page shows a stoplight for every running session: **red** is stopped until you answer, **yellow** is worth a look (a pull request is ready or failing), **green** is working, dark is idle. Below it are the sessions that need you, recent changes and a timeline of the day. **Light board** shows the lights alone, with a wall mode for a spare screen. **Projects** is where you start, stop and set up sessions.
+
+The timeline and recent changes need the Claude Code hook: run `node bin/ccfleet-install-hook.js`.
+
 ## Quick Start
 
 > **Prerequisites:** Node.js 20+, `tmux`, `claude` CLI, and a populated `~/git/` directory of repositories.
