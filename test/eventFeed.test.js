@@ -250,6 +250,15 @@ test('the hook script reports an event and never forwards conversation text', as
   assert.ok(!fs.readFileSync(path.join(stateDir, 'events.jsonl'), 'utf8').includes(SECRET));
 });
 
+test('the hook script sends the real path of a symlinked folder', async () => {
+  const link = path.join(dir, 'link-to-app');
+  fs.symlinkSync(path.join(dir, 'git', 'app'), link);
+  assert.deepEqual(outcome(await runHook({ ...stop(), session_id: 'via-link', cwd: link })), QUIET);
+  const [event] = (await list('?limit=1')).events;
+  assert.equal(event.claude_session_id, 'via-link');
+  assert.equal(event.project, 'app');
+});
+
 test('activity uses the hook state for the session that reported it', async () => {
   await runHook({ ...stop(), hook_event_name: 'UserPromptSubmit' });
   const session = { pane_pid: process.pid, last_activity_at: new Date().toISOString() };

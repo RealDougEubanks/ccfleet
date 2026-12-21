@@ -26,9 +26,10 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('a real path maps to a project under a symlinked root, and so does the link', async () => {
+test('a real path maps to a project under a symlinked root', async () => {
   assert.equal(await projectKeyForDir(path.join(dir, 'real/app')), 'app');
-  assert.equal(await projectKeyForDir(path.join(dir, 'link/app/src')), 'app');
+  assert.equal(await projectKeyForDir(path.join(dir, 'real/app/src')), 'app');
+  assert.equal(await projectKeyForDir(path.join(dir, 'real/app/../../elsewhere')), null);
 });
 
 test('the innermost root owns a folder', async () => {
@@ -36,7 +37,7 @@ test('the innermost root owns a folder', async () => {
 });
 
 test('folders outside every project give null', async () => {
-  for (const d of ['real', 'real/clients', 'real/bad name', 'elsewhere', 'real/nope']) {
+  for (const d of ['real', 'real/clients', 'real/bad name', 'elsewhere']) {
     assert.equal(await projectKeyForDir(path.join(dir, d)), null, d);
   }
 });

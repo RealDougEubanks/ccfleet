@@ -23,6 +23,15 @@ process.on('uncaughtException', quit);
 process.on('unhandledRejection', quit);
 setTimeout(quit, DEADLINE_MS);
 
+// ccfleet compares real paths. A folder that is gone is sent as it was given.
+function realPath(dir) {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+
 function pick(input) {
   // Claude runs internal agents for its own features and reports their end
   // with an empty type.
@@ -31,6 +40,7 @@ function pick(input) {
   // lets ccfleet put them in order.
   const out = { pid: process.ppid, sent_at: Math.round(performance.timeOrigin) };
   for (const f of TEXT_FIELDS) out[f] = input[f];
+  out.cwd = realPath(input.cwd);
   for (const f of CODE_FIELDS) if (typeof input[f] === 'string') out[f] = input[f].slice(0, 64);
   if (QUESTION_TOOLS.includes(input.tool_name)) out.tool_name = input.tool_name;
   if (Array.isArray(input.background_tasks) && input.background_tasks.length) out.background = true;
