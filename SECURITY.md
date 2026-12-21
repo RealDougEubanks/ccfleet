@@ -73,6 +73,7 @@ ccfleet does **not** handle:
 | `x-powered-by` header disabled | `server.js` |
 | Atomic, mode-`0600` write of `~/.claude.json` when pre-trusting a project | `lib/claude.js` |
 | `.env` editor: Zod schema + 64 KB read cap + null-byte strip + CRLF normalisation + atomic mode-`0600` write + `.gitignore` guard | `server.js` |
+| Prompts between agents: off per project until enabled on the host, idle session with an empty input box only, marked, hop and rate limits, audit log ([docs/coordinator.md](docs/coordinator.md) lists what this does not stop) | `lib/agentMessaging.js`, `lib/agentMessages.js` |
 | Session reload: `respawn-pane -k` reuses validated session name — no shell interpolation of user data | `lib/tmux.js` |
 
 ## Docker Deployment — tmux Socket Risk

@@ -5,6 +5,7 @@
   "private": true,
   "main": "server.js",
   "bin": {
+    "ccfleet-agent-prompts": "bin/ccfleet-agent-prompts.js",
     "ccfleet-mcp": "bin/ccfleet-mcp.js"
   },
   "scripts": {

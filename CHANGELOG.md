@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Prompts between sessions** — MCP tools `send_prompt`, `wait_for_session` and `read_reply`, so one Claude session can hand work to another and read its answer. Off for every project until you run `bin/ccfleet-agent-prompts.js on <project>` in a terminal on the host; no API request or tool can turn it on. A prompt is typed only into an idle session with an empty input box, is marked as coming from another agent, and is limited to 2 hops and to hourly rates per sender, project and host. Sends, refusals and reads are audit-logged without their text. New endpoints under `/api/v1`. (`lib/agentMessaging.js`, `docs/spec.md`)
+- **Coordinator role** — a Claude Code agent that answers "what is stuck?", hands out work and collects results, with only ccfleet's look, send, wait and read tools. (`agents/ccfleet-coordinator.md`, `docs/coordinator.md`)
+
+### Changed
+- **Schedules created over MCP or by scripts need an opened project.** Creating a scheduled prompt, or changing one's text, is refused for projects that don't accept prompts from agents, unless it comes from the dashboard. Existing schedules keep running and can still be paused, re-timed, run and deleted from anywhere.
+- While a project accepts prompts from agents, only the dashboard can turn its permission prompts off.
+- The settings file is re-read when it changes on disk.
+
+### Fixed
+- Prompts over about 800 characters were taken by Claude Code for one or more pastes, and repeated stretches could be lost. ccfleet now types them in short pieces, for scheduled prompts too.
+- A scheduled prompt ending in `;` lost it, and one ending in `\` stayed unsent in the input box.
+- A draft that starts with an empty line now counts as unsent text.
+
 ## [0.10.0] — 2026-12-16
 
 ### Security

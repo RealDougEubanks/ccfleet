@@ -20,11 +20,18 @@ const logger = require('./lib/logger');
 const { buildAuth } = require('./lib/auth');
 const { listAllProjects, projectExists } = require('./lib/projects');
 const tmux = require('./lib/tmux');
-const { hasDraft, parsePane, previewLines } = require('./lib/paneState');
+const { hasDraft, inputState, parsePane, previewLines } = require('./lib/paneState');
 const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createScheduler } = require('./lib/scheduler');
+const { createDelivery } = require('./lib/promptDelivery');
+const { createSessionStatus } = require('./lib/sessionStatus');
+const agentMessages = require('./lib/agentMessages');
+const { createAgentMessaging } = require('./lib/agentMessaging');
+const { createAgentRoutes, sendAgentError } = require('./lib/agentRoutes');
+const { SENDER_HEADER, isAutomated, resolveSender } = require('./lib/agentSender');
+const { historyDir } = require('./lib/transcript');
 const { preflight, renameProject } = require('./lib/rename');
 const sessionStop = require('./lib/sessionStop');
 const { createWatchdog } = require('./lib/watchdog');
@@ -260,6 +267,7 @@ const STATE_FILE_ERRORS = new Set([
   'SETTINGS_FILE_INVALID', 'SETTINGS_FILE_UNREADABLE',
   'ROOTS_FILE_INVALID', 'ROOTS_FILE_UNREADABLE',
   'SCHEDULES_FILE_INVALID', 'SCHEDULES_FILE_UNREADABLE',
+  'AGENT_MESSAGES_FILE_INVALID', 'AGENT_MESSAGES_FILE_UNREADABLE',
   'INVALID_STATE_DIR',
 ]);
 
@@ -788,6 +796,9 @@ app.put('/api/projects/:project_name/settings', requireJson, async (req, res, ne
     if (!clearing && !(await projectExistsOnDisk(projectFromParams(req)))) {
       return res.status(404).json({ error: 'project not found' });
     }
+    // Clearing counts too: the project may inherit "prompts off" from its root.
+    const project = { key, root: { key: queryRoot(req) ?? DEFAULT_ROOT_KEY } };
+    await agentMessaging.assertSettingsAllowed({ ...(await callerOf(req)), project, body });
     const overrides = await projectSettings.setSettings(key, body);
     const logFields = { event: 'settings_updated', project: key, overrides, ip: req.ip };
     if (overrides.skip_permissions === true) {
@@ -798,6 +809,7 @@ app.put('/api/projects/:project_name/settings', requireJson, async (req, res, ne
     res.json({ project_name: req.params.project_name, key, overrides });
   } catch (err) {
     if (sendLookupError(res, err)) return;
+    if (sendAgentError(res, err)) return;
     if (err.code === 'INVALID_SETTINGS') return res.status(400).json({ error: err.message });
     if (err.code === 'SETTINGS_LIMIT') return res.status(422).json({ error: err.message });
     if (STATE_FILE_ERRORS.has(err.code)) return stateFileError(res, err);
@@ -851,15 +863,70 @@ function projectForKey(key) {
   return resolveProject(parsed.rootKey, parsed.name);
 }
 
+// One delivery for scheduled prompts and agents' prompts, so two can never
+// be typed into a session at once.
+const { deliver } = createDelivery({
+  readActivity: sessionActivity,
+  hasDraft: async (session) => hasDraft(await tmux.capturePane(session.session_name, { escapes: true })),
+  sendPrompt: tmux.sendPrompt,
+});
+
+// ---- prompts between agents ----
+
+const agentMessaging = createAgentMessaging({
+  logger,
+  projectSettings,
+  resolveProject: projectForKey,
+  getSession: ownSession,
+  isBusy: (project) => renaming.has(project.key),
+  deliver,
+  readInput: async (session) => inputState(await tmux.capturePane(session.session_name, { escapes: true })),
+  readStatus: createSessionStatus({
+    getSession: ownSession,
+    readActivity: sessionActivity,
+    recordedStatus: async (session) => {
+      const pid = await tmux.panePid(session.session_name).catch(() => null);
+      return pid ? sessionStop.recordedStatus(pid) : null;
+    },
+  }),
+  historyDir: async (project) => historyDir(await claudePath(project)),
+  // With an override: what the project would do with that value stored.
+  skipsPermissions: async (project, override) => {
+    if (typeof override === 'boolean') return override;
+    const layers = override === null ? await rootSettings.getRootOverrides(project.root.key) : await tmux.effectiveOverrides(project);
+    return { ...globalClaudeSettings(), ...layers }.skip_permissions === true;
+  },
+});
+
+const senderOf = (req) => resolveSender(req.get(SENDER_HEADER), { hostname: os.hostname(), projectKeyForSession });
+
+async function callerOf(req) {
+  return { automated: isAutomated(req), sender: await senderOf(req), ip: req.ip };
+}
+
+app.use('/api/v1', createAgentRoutes({
+  messaging: agentMessaging,
+  requireJson,
+  projectFromParams,
+  projectExistsOnDisk,
+  senderOf,
+  sendKnownError: (res, err) => {
+    if (sendLookupError(res, err)) return true;
+    if (!STATE_FILE_ERRORS.has(err.code)) return false;
+    stateFileError(res, err);
+    return true;
+  },
+}));
+
 const scheduler = createScheduler({
   schedules,
   logger,
   resolveProject: projectForKey,
   getSession: ownSession,
-  readActivity: sessionActivity,
-  hasDraft: async (session) => hasDraft(await tmux.capturePane(session.session_name, { escapes: true })),
   startSession: startProjectSession,
-  sendPrompt: tmux.sendPrompt,
+  deliver,
+  checkAllowed: agentMessaging.assertScheduleAllowed,
+  composeText: agentMessaging.composeScheduled,
 });
 
 
@@ -892,6 +959,7 @@ const SCHEDULE_ERRORS = {
 };
 
 function scheduleError(res, err) {
+  if (sendAgentError(res, err)) return true;
   const status = SCHEDULE_ERRORS[err.code];
   if (!status) return false;
   res.status(status).json({ error: err.message, code: err.code });
@@ -922,7 +990,8 @@ app.post('/api/projects/:project_name/schedules', requireJson, async (req, res, 
   try {
     const project = projectFromParams(req);
     if (!(await projectExistsOnDisk(project))) return res.status(404).json({ error: 'project not found' });
-    const created = await schedules.createSchedule(project.key, req.body);
+    const agent = await agentMessaging.scheduleAuthor({ ...(await callerOf(req)), project, body: req.body });
+    const created = await schedules.createSchedule(project.key, req.body, { agent });
     scheduler.replan();
     logger.info({ event: 'schedule_created', schedule_id: created.id, project: project.key, cron: created.cron, start_if_stopped: created.start_if_stopped, wait_minutes: created.wait_minutes, ip: req.ip }, 'scheduled prompt created');
     res.status(201).json(created);
@@ -936,7 +1005,9 @@ app.post('/api/projects/:project_name/schedules', requireJson, async (req, res, 
 app.put('/api/projects/:project_name/schedules/:schedule_id', requireJson, async (req, res, next) => {
   try {
     const key = keyFromParams(req);
-    const updated = await schedules.updateSchedule(key, req.params.schedule_id, req.body);
+    const existing = (await schedules.listSchedules(key)).find((s) => s.id === req.params.schedule_id);
+    const agent = await agentMessaging.scheduleAuthor({ ...(await callerOf(req)), project: { key }, body: req.body, existing });
+    const updated = await schedules.updateSchedule(key, req.params.schedule_id, req.body, { agent });
     scheduler.replan();
     logger.info({ event: 'schedule_updated', schedule_id: updated.id, project: key, cron: updated.cron, enabled: updated.enabled, ip: req.ip }, 'scheduled prompt updated');
     res.json(updated);
@@ -999,9 +1070,11 @@ async function moveCcfleetState(oldKey, newKey) {
       remote_control_name: settings.remote_control_name ?? null,
       keep_running: settings.keep_running ?? null,
     });
+    if (settings.agent_prompts) await projectSettings.setAgentPrompts(newKey, true);
     await projectSettings.clearSettings(oldKey);
   }
   await schedules.moveProject(oldKey, newKey);
+  await agentMessages.moveProject(oldKey, newKey);
   scheduler.replan();
 }
 

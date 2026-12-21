@@ -60,7 +60,9 @@ function configFromEnv(env = process.env) {
 }
 
 function createClient({ baseUrl, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS }, fetchImpl = fetch) {
-  async function request(method, path, body) {
+  // opts: { timeoutMs, signal } for calls that may take longer or be cancelled.
+  async function request(method, path, body, { timeoutMs: callTimeoutMs = timeoutMs, signal } = {}) {
+    const timeout = AbortSignal.timeout(callTimeoutMs);
     if (typeof path !== 'string' || !path.startsWith('/api/')) throw new BridgeError('INTERNAL', 'bad API path');
     let res;
     try {
@@ -68,11 +70,12 @@ function createClient({ baseUrl, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS },
         method,
         headers: { ...headers, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
         redirect: 'manual',
       });
     } catch (err) {
-      if (err.name === 'TimeoutError') throw new BridgeError('TIMEOUT', `ccfleet did not answer within ${timeoutMs / 1000}s`);
+      if (signal && signal.aborted) throw new BridgeError('CANCELLED', 'cancelled');
+      if (err.name === 'TimeoutError') throw new BridgeError('TIMEOUT', `ccfleet did not answer within ${callTimeoutMs / 1000}s`);
       throw new BridgeError('UNREACHABLE', `cannot reach ccfleet: ${err.cause?.code || err.message}`);
     }
     // A redirect usually means an SSO login page (e.g. Cloudflare Access
@@ -90,13 +93,14 @@ function createClient({ baseUrl, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS },
       throw new BridgeError('BAD_RESPONSE', `ccfleet returned non-JSON (HTTP ${res.status}); is CCFLEET_URL right and are the access headers accepted?`, res.status);
     }
     if (!res.ok) {
-      const code = res.status === 401 || res.status === 403 ? 'AUTH' : 'API';
+      // ccfleet's own refusals carry a code; a bare 401 or 403 is the proxy's.
+      const code = (res.status === 401 || res.status === 403) && !(data && data.code) ? 'AUTH' : 'API';
       throw new BridgeError(code, (data && data.error) || `HTTP ${res.status}`, res.status);
     }
     return data;
   }
   return {
-    get: (path) => request('GET', path),
+    get: (path, opts) => request('GET', path, undefined, opts),
     post: (path, body = {}) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
     del: (path) => request('DELETE', path),

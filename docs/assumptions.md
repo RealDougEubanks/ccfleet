@@ -275,3 +275,45 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** Claude keys both by its working directory with symlinks resolved. The disk behind a symlinked root may mount after ccfleet starts, so a path resolved at startup could be wrong until the next restart. Roots keep the path from `.env` for display and for containment checks.
 - **Recorded by:** Claude (Opus 5.5)
 - **Date:** 2026-12-16
+
+---
+
+- **Assumption:** Whether a project accepts prompts from agents can be changed only by a command run in a terminal on the ccfleet host, not through the API or the dashboard.
+- **Why:** ccfleet does not authenticate people, so an API route the dashboard could use is one an agent could use. The command needs a terminal and the project's name typed back, which stops an accidental or casually injected change. It does not stop a session with a shell on the host: that session runs as the same user and could edit the state file or type into tmux itself. Limits are constants rather than `.env` settings because ccfleet's `.env` can be edited through its own API when ccfleet sits in one of its roots.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** A schedule or settings request is the user's when it has an `Origin` header and no `X-Ccfleet-Sender`, and an agent's otherwise.
+- **Why:** `create_schedule` and `run_schedule` could already type any prompt into any session, which would bypass the new setting. Browsers add `Origin` to a page's own POST and PUT (checked with Chrome under ccfleet's `no-referrer` policy); the MCP bridge, including copies installed before this change, and scripts do not. Only its presence is checked, because a proxy may rewrite the host. It can be forged. Schedules stored earlier do not say who wrote them, so they count as the user's and keep running.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** An agent may still run, re-time, pause and delete schedules whose prompt the user wrote, in any project.
+- **Why:** The text is the user's, so no instructions spread that way, and people manage schedules through MCP today. These runs have no hop or hourly limit; each still needs an idle session with an empty input box.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** Hops are counted from what a session received in the last 2 hours, not from what its current turn was started by.
+- **Why:** A background task or wakeup can start a new turn that no longer shows the original prompt, which would reset an exact count. Counting by time can overcount: a session the user prompts directly within two hours of an agent's prompt still counts as part of that chain. A turn that sends its first prompt more than two hours after it was prompted is undercounted. The sender's name is a claim, so the per-project and per-host rate limits, which do not use it, are the ones that hold against a dishonest sender.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The end of an answer is read from Claude Code's transcript: the message's id at the start of a prompt record, then a `turn_duration` record, or a final `stop_reason` with claude no longer working on screen.
+- **Why:** Right after a prompt is typed the screen still looks idle, so the screen alone would report "finished" too early. The transcript format is undocumented; if it changes, waits time out and replies come back `not_matched` instead of wrong. Verified on Claude Code 2.1.353, where `stop_reason: end_turn` is written on the thinking block before the text exists.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** Prompts are typed in pieces of 500 characters, 20 ms apart.
+- **Why:** On Claude Code 2.1.353, 700 characters at once arrived as typing and 900 as a paste; 4000 became four pastes, and identical ones were dropped. Pieces of 250, 400 and 500 characters were all recorded exactly. A full-length prompt takes about a second and a half to type, during which someone attached to the session could type into the same box.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
