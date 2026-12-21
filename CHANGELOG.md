@@ -8,16 +8,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - **Prompts between sessions** — MCP tools `send_prompt`, `wait_for_session` and `read_reply`, so one Claude session can hand work to another and read its answer. Off for every project until you run `bin/ccfleet-agent-prompts.js on <project>` in a terminal on the host; no API request or tool can turn it on. A prompt is typed only into an idle session with an empty input box, is marked as coming from another agent, and is limited to 2 hops and to hourly rates per sender, project and host. Sends, refusals and reads are audit-logged without their text. New endpoints under `/api/v1`. (`lib/agentMessaging.js`, `docs/spec.md`)
 - **Coordinator role** — a Claude Code agent that answers "what is stuck?", hands out work and collects results, with only ccfleet's look, send, wait and read tools. (`agents/ccfleet-coordinator.md`, `docs/coordinator.md`)
+- **Exact session status from Claude Code hooks** — `node bin/ccfleet-install-hook.js` adds a hook to your Claude Code settings that tells ccfleet when a turn starts, needs input or finishes. The installer keeps other hooks, backs the file up, and has `--dry-run` and `--uninstall`. `activity` in the API gains `source`, `since` and `reason`. Without the hook, or when an event was missed, status is read from the terminal as before. (`bin/ccfleet-hook.js`, `lib/sessionStatus.js`, `lib/hookInstaller.js`)
+- **Event feed** — `GET /api/events` lists what happened in each session, with filters and paging, and `GET /api/events/stream` sends new events live. It covers the hook's events and what ccfleet does itself: sessions created, killed, reloaded and restarted, schedule runs and renames. Prompt and reply text is never stored. History is kept for 30 days and under 5 MB by default. (`lib/eventFeed.js`, `lib/eventStore.js`)
+- **Phone alerts** — off by default. Set `CCFLEET_ALERT_PROVIDER` to `ntfy` or `webhook` to be told when a session needs input and, if you want, when a long turn finishes. The project name is sent only with `CCFLEET_ALERT_INCLUDE_PROJECT=true`. (`lib/alerts.js`)
+- Sessions in `GET /api/sessions` include `pane_pid`.
+- **Dashboard** — the start page is now an overview: a stoplight for every running session, the list of what needs you, recent changes, a timeline of the day, machine health, output tokens and a few awards. It updates as events arrive. The project list moved to **Projects** (`#/projects`). (`public/dashboard.js`, `lib/overview.js`, `lib/lights.js`, `lib/dayTimeline.js`)
+- **Light board** — one large stoplight per session, with a wall mode for a spare screen (`#/lights`). Red: stopped until you answer. Yellow: a pull request is ready or failing, or Claude has exited. Green: working. Dark: idle.
+- `GET /api/overview` and `GET /api/overview/today`, the data behind both pages.
+- `input_received` event: a session that was waiting has moved on. Claude Code has no hook for this, so ccfleet checks a session every 5 seconds while it waits. (`lib/waitWatcher.js`)
+- Theme menu: light, dark, or follow the device.
 
 ### Changed
 - **Schedules created over MCP or by scripts need an opened project.** Creating a scheduled prompt, or changing one's text, is refused for projects that don't accept prompts from agents, unless it comes from the dashboard. Existing schedules keep running and can still be paused, re-timed, run and deleted from anywhere.
 - While a project accepts prompts from agents, only the dashboard can turn its permission prompts off.
 - The settings file is re-read when it changes on disk.
+- Merged and closed pull requests are checked on GitHub once an hour instead of once a minute.
 
 ### Fixed
 - Prompts over about 800 characters were taken by Claude Code for one or more pastes, and repeated stretches could be lost. ccfleet now types them in short pieces, for scheduled prompts too.
 - A scheduled prompt ending in `;` lost it, and one ending in `\` stayed unsent in the input box.
 - A draft that starts with an empty line now counts as unsent text.
+- A working session was shown as idle when other footer items pushed "esc to interrupt" off the screen, so a scheduled prompt could be typed into it mid-turn. ccfleet now also reads the spinner line. (`lib/paneState.js`)
 
 ## [0.10.0] — 2026-12-16
 

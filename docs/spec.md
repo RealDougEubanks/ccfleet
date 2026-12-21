@@ -90,7 +90,7 @@ This is the part to get right. Read carefully:
 
 ## Data Model
 
-There is no database. Truth lives in two places:
+There is no database. Apart from ccfleet's own settings and event history in the state directory, truth lives in two places:
 
 1. **Filesystem:** What directories exist under `~/git/`?
 2. **tmux:** What sessions are running, and what command is in each pane?
@@ -176,7 +176,8 @@ Returns active tmux sessions, joined against the project list.
       "current_command": "claude",
       "status": "active",
       "last_activity_at": "2026-05-28T11:02:09Z",
-      "activity": { "state": "idle", "detail": null, "done_at": "11:02 AM" }
+      "pane_pid": 4242,
+      "activity": { "state": "idle", "detail": null, "done_at": "11:02 AM", "source": "hook", "since": "2026-05-28T11:02:09.120Z", "reason": "completed" }
     }
   ]
 }
@@ -195,6 +196,19 @@ Returns active tmux sessions, joined against the project list.
 - `done_at`: for `idle`, the clock time from claude's last "done" line, as claude printed it. Otherwise `null`.
 
 Claude Code's screen is not a documented interface, so unmatched text reads as `idle` rather than a guess.
+
+With the [Claude Code hook](#event-feed) installed, `state` comes from what claude last reported:
+- `source`: `hook`, or `pane` when the state was read from the screen as above.
+- `since`: when that state began, for `hook`. Otherwise `null`.
+- `reason`: the reason code of the event behind the state, for `hook`. Otherwise `null`.
+
+`detail`, `done_at` and `plan` always come from the pane. The pane also decides `state` when no event has been seen since ccfleet started, and when the screen shows that an event was missed (`lib/sessionStatus.js`):
+- Reported working, but the working footer is gone and the pane has printed nothing for 30 seconds. Any state reported as working ends after 12 hours.
+- Reported as needing input, but the working footer is back, or the pane has kept printing for over a minute after the event.
+- Reported idle or working, but a dialog is on screen. A dialog replaces the input box, so a reply that merely asks "Do you want to proceed?" does not count.
+- Reported idle, but the working footer is showing and the pane is printing.
+
+A report belongs to a tmux session when it came from the process in its pane (`pane_pid`), or from a claude whose parent is that process. Another claude in the same folder, such as a `claude -p` job, does not change the session's state.
 
 ### `POST /api/sessions`
 
@@ -504,6 +518,119 @@ Query: `max_chars` (1 to 20000, default 8000). 404 `MESSAGE_NOT_FOUND` for an un
 - `not_finished`, `not_matched` (the message is not in the project's transcripts): `reply` is `null` and `message` explains.
 
 **Audit log.** Lines with `audit: true`: `agent_prompt_sent`, `agent_prompt_refused`, `agent_prompt_failed`, `agent_schedule_released`, `agent_schedule_refused`, `agent_settings_refused`, `agent_reply_read`. They hold ids, sender, IP, size, SHA-256 and code, never text, and are written at any `LOG_LEVEL`.
+### Event feed
+
+What happened in each session: events reported by Claude Code hooks, and things ccfleet did itself.
+
+An event:
+```json
+{ "id": 1780272000000, "at": "2026-06-01T00:00:00.000Z", "type": "needs_input", "source": "hook",
+  "project": "work/api", "claude_session_id": "254e6d44-…", "reason": "permission" }
+```
+
+- `id` rises with every event. `project` is the project key. `claude_session_id` and `reason` may be `null`.
+- `project_renamed` also has `previous_project`. Older events keep the old key.
+- No event holds prompt text, replies, tool input, tool names or paths.
+
+| `type` | `source` | Claude Code hook | `reason` |
+|---|---|---|---|
+| `session_started` | `hook` | `SessionStart` | `startup`, `resume`, `clear`, `compact`, `fork`, `other` |
+| `turn_started` | `hook` | `UserPromptSubmit` | `null` |
+| `needs_input` | `hook` | `PermissionRequest`; `Notification` for prompts that wait | `permission`, `question`, `plan_approval`, `elicitation`, `quota_reset` |
+| `turn_finished` | `hook` | `Stop`, `StopFailure`, `Interrupt` | `completed`, `background_running` (background tasks are still going), `interrupted`, an API error type such as `rate_limit`, or `error` |
+| `subagent_started`, `subagent_stopped` | `hook` | `SubagentStart`, `SubagentStop` | `null` |
+| `session_ended` | `hook` | `SessionEnd` | `clear`, `resume`, `logout`, `prompt_input_exit`, `other` |
+| `session_created` | `ccfleet` | | `user`, `autostart`, `schedule`, `rename` |
+| `session_killed` | `ccfleet` | | `user`, `rename` |
+| `session_restarted` | `ccfleet` | | `watchdog` |
+| `session_reloaded` | `ccfleet` | | `user` |
+| `schedule_run` | `ccfleet` | | the run's `result`, such as `sent` or `skipped_busy` |
+| `project_renamed` | `ccfleet` | | `null` |
+| `input_received` | `ccfleet` | | `null`. The session stopped waiting; its `claude_session_id` is set. Seen within about 5 seconds. |
+
+One permission prompt can give two `needs_input` events: `PermissionRequest` fires at once, and `Notification` follows after about six seconds without an answer.
+
+#### `GET /api/events`
+
+Newest first. Query parameters, all optional: `project` (a key), `type` (one or more, comma-separated), `since` (ISO 8601 time with `Z` or an offset), `limit` (1 to 200, default 50) and `before` (the `next_cursor` of the previous page). Anything else gets 400 `INVALID_FILTER`.
+
+**Response:** `{ "events": [ … ], "next_cursor": 1780272000000 }`. `next_cursor` is `null` on the last page.
+
+#### `GET /api/events/stream`
+
+Server-Sent Events, with the same `project` and `type` filters. Each message is `id: <event id>` and `data: <event as JSON>`. A comment is sent every 25 seconds to keep proxies from closing the connection. A client that reconnects with `Last-Event-ID` first gets the events it missed, up to 200; if there were more, an `event: gap` message comes before them, and the client should reload from `GET /api/events`. At most 20 streams are open at once; the next gets 503 `STREAM_LIMIT` with `Retry-After`. A client that stops reading is disconnected.
+
+#### `POST /api/hooks/claude`
+
+Where `bin/ccfleet-hook.js` posts. Not for other clients. It accepts requests only from this machine's loopback address with a loopback `Host` and no proxy headers, so a tunnel on the same host can't reach it (403 `NOT_LOCAL`), and only with the token from `hook-endpoint.json` in the state directory (401). Basic auth does not apply. Bodies are limited to 16 KB and 1200 requests a minute.
+
+Body: `hook_event_name`, `session_id` and `cwd`, plus optional `pid`, `sent_at`, `source`, `reason`, `error`, `notification_type`, `tool_name` (`AskUserQuestion` or `ExitPlanMode` only) and `background`. Unknown fields are refused.
+
+**Response:** 202 `{ "recorded": true }`, or `{ "recorded": false, "reason": "IGNORED" | "UNKNOWN_PROJECT" | "NOT_SAVED" }`. Errors: 400 `INVALID_EVENT`, 401 `UNAUTHORIZED`, 403 `NOT_LOCAL`, 413 `TOO_LARGE`, 415 `NOT_JSON`, 429 `RATE_LIMITED`, 503 `NOT_READY`.
+
+`cwd` is mapped to a project by real path, since roots may be symlinks. Claude's working directory follows its `cd` commands, so a session stays with the project it was first seen in until it starts again.
+
+#### Storage
+
+`events.jsonl` in the state directory (mode `0600`), one event per line. Events are kept for 30 days and the file is kept under 5 MB; both limits can be [changed](ENV_VARS.md). Unreadable lines are skipped and counted in the log.
+
+#### Installing the hook
+
+```bash
+node bin/ccfleet-install-hook.js --dry-run     # show what would change
+node bin/ccfleet-install-hook.js               # add it to ~/.claude/settings.json
+node bin/ccfleet-install-hook.js --uninstall   # remove it
+```
+
+`--settings <file>` picks another settings file. Add `--state-dir <dir>` if the ccfleet service sets `CCFLEET_STATE_DIR`. Other hooks and settings are kept, the old file is saved next to it as `settings.json.ccfleet-backup-<time>`, and running it again changes nothing. Run it again after moving the ccfleet checkout.
+
+Hooks run in the background, so Claude doesn't wait for them; only `SessionEnd` is waited for, because Claude exits right after it. The script gives up after a second, prints nothing and always exits 0. If ccfleet is down, the event is lost and the pane is used. `Interrupt` needs Claude Code 2.1.335 or later. Under Docker the hook does not work, because a claude on the host does not reach the container over loopback; status then comes from the pane.
+
+### Dashboard data
+
+#### `GET /api/overview`
+
+One light per session of a listed project, in name order. Projects that share a session name are left out.
+
+```json
+{
+  "lights": [{
+    "key": "work/api", "name": "api", "root": "work", "session_name": "work-api",
+    "color": "yellow", "label": "PR ready", "pull_request": { "number": 58, "url": "https://github.com/…/pull/58" },
+    "detail": null, "since": "2026-06-01T09:00:00.000Z", "subagents": 0
+  }],
+  "counts": { "red": 0, "yellow": 1, "green": 0, "off": 0 },
+  "at": "2026-06-01T10:00:00.000Z"
+}
+```
+
+| `color` | When |
+|---|---|
+| `red` | The session needs input. `label` says what for. |
+| `green` | Claude is working. `subagents` counts those that are running. |
+| `yellow` | Idle, with an open pull request whose checks failed or have all finished; or Claude has exited; or the status can't be read. |
+| `off` | Idle. |
+
+Only the last three pull requests of the current conversation are looked at, through `gh`. Results are shared between clients for 2 seconds, or until the next event.
+
+#### `GET /api/overview/today`
+
+The day since midnight, server time: `from`, `to`, `projects` (each with `segments` of `working` and `waiting`, `working_ms`, `waiting_ms`, `longest_turn_ms`, `longest_wait_ms`, `turns_finished`, `most_subagents`), `waiting_ms`, `awards`, `schedules` (`ran`, `failed`, `skipped`), `tokens` (`project`, `output_tokens`, `partial`) and `ccfleet_started_at`.
+
+- Segments come from the event feed, so they need the hook. A turn whose end was missed stops at the project's last event unless the session is still working.
+- `tokens` covers running sessions, subagents included, and is refreshed every 5 minutes. `partial` means a transcript was too big to read whole, so the number is a minimum.
+- Shared between clients for 30 seconds.
+
+### Phone alerts
+
+Off unless `CCFLEET_ALERT_PROVIDER` is set; needs the hook. An alert is sent when a session in tmux needs input, and, if `CCFLEET_ALERT_LONG_TURN_MINUTES` is set, when a turn of at least that length finishes without being interrupted.
+
+- `ntfy`: a POST to the topic URL with the text `A Claude Code session needs input`.
+- `webhook`: a POST with `{ "event": "needs_input" | "turn_finished", "message": "…", "at": "…" }`.
+
+With `CCFLEET_ALERT_INCLUDE_PROJECT=true` the message names the project key, and the webhook adds `project`. Prompt and reply text is never sent.
+
+ccfleet waits 10 seconds and checks the session again, so a prompt answered at once sends nothing. A project gets at most one alert a minute (a second one waits) and all projects together at most 30 an hour (further ones are dropped and logged). Each request times out after 5 seconds; timeouts, connection errors, 429 and 5xx are retried after 2 and 8 seconds. Redirects are not followed. The log records the outcome without the URL or token.
 
 ### `GET /api/peers`
 
@@ -669,16 +796,32 @@ ccfleet/
 │   ├── rootSettings.js  ← root display names and defaults
 │   ├── stateDir.js      ← state directory and atomic JSON writes
 │   ├── promptDelivery.js ← types a prompt into an idle session (schedules and agents)
-│   ├── sessionStatus.js ← what a session is doing, for code that acts on it
+│   ├── projectStatus.js ← what a session is doing, for code that acts on it
 │   ├── agentMessaging.js ← prompts between agents: rules, marking, wait, read
 │   ├── agentMessages.js ← record of those prompts, hop and rate limits
 │   ├── agentRoutes.js   ← their /api/v1 routes
 │   ├── agentSender.js   ← who a request says it is from
 │   ├── agentTurn.js     ← follows one prompt through Claude's transcript
+│   ├── eventFeed.js     ← event routes; ties together the modules below
+│   ├── eventSchema.js   ← event types, reason codes, hook payload schema
+│   ├── eventStore.js    ← events.jsonl history
+│   ├── eventStream.js   ← Server-Sent Events
+│   ├── waitWatcher.js   ← notices when a question was answered
+│   ├── overview.js      ← data for the dashboard and light board
+│   ├── lights.js        ← session status to stoplight
+│   ├── dayTimeline.js   ← events to working and waiting times
+│   ├── sessionStatus.js ← hook-reported status, combined with the pane
+│   ├── projectLocator.js ← working directory to project
+│   ├── hookEndpoint.js  ← port and token file for the hook script
+│   ├── hookInstaller.js ← edits Claude Code settings files
+│   ├── alerts.js        ← ntfy and webhook alerts
 │   └── auth.js          ← basic auth middleware
 ├── public/
 │   ├── index.html
-│   ├── app.js
+│   ├── app.js           ← Projects list, project page, dialogs
+│   ├── dashboard.js     ← Dashboard and light board
+│   ├── dashboard.css
+│   ├── theme.js
 │   └── style.css
 ├── ecosystem.config.js  ← PM2 config (retained for fallback; launchd is primary)
 ├── launchd/             ← macOS LaunchDaemon plists

@@ -10,6 +10,12 @@ generated-by: doc-refresh skill
 
 > **SECURITY:** ccfleet has no built-in authentication. Access control is provided by Cloudflare Access (JumpCloud SAML) when accessed remotely, and by network trust on the local LAN. Never expose port `3001` directly to the public internet. See [`SECURITY.md`](SECURITY.md).
 
+## The dashboard
+
+The start page shows a stoplight for every running session: **red** is stopped until you answer, **yellow** is worth a look (a pull request is ready or failing), **green** is working, dark is idle. Below it are the sessions that need you, recent changes and a timeline of the day. **Light board** shows the lights alone, with a wall mode for a spare screen. **Projects** is where you start, stop and set up sessions.
+
+The timeline and recent changes need the Claude Code hook: run `node bin/ccfleet-install-hook.js`.
+
 ## Quick Start
 
 > **Prerequisites:** Node.js 20+, `tmux`, `claude` CLI, and a populated `~/git/` directory of repositories.
@@ -237,6 +243,17 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 ## Scheduled prompts
 
 Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy, waiting for you, or you have typed something you haven't sent. A schedule can instead wait up to two hours for the session to be free, and can start the session first. Schedules are kept in `schedules.json` in the state directory.
+
+## Exact status and phone alerts
+
+By default ccfleet reads each session's status from its terminal. To have Claude Code report it instead, add ccfleet's hook to your Claude Code settings:
+
+```bash
+node bin/ccfleet-install-hook.js --dry-run   # show the change first
+node bin/ccfleet-install-hook.js
+```
+
+The hook also fills the event feed (`GET /api/events`) and makes phone alerts possible through ntfy or a webhook. Alerts are off until you configure them; see [docs/ENV_VARS.md](docs/ENV_VARS.md#phone-alerts). The hook sends no prompt or reply text. Details are in [docs/spec.md](docs/spec.md#event-feed).
 
 ## Use ccfleet from Claude (MCP)
 

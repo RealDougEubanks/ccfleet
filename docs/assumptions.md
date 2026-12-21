@@ -278,6 +278,71 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 
 ---
 
+- **Assumption:** Hook events decide a session's status, and the pane overrides them only when it shows that an event was missed or that a dialog is open. This replaces the earlier decision that hooks would replace the pane parser outright.
+- **Why:** A hook can be lost: ccfleet may be restarting, the hook times out, or Claude Code does not send one (it skips `Interrupt` when queued messages end a turn). Status must not stay on working forever, and a scheduled prompt must never be typed into a dialog, so an open dialog always wins over a reported idle. In testing, Claude Code's own startup dialog appeared after `SessionStart` had reported the session idle. The pane is captured on each poll anyway for the detail line. A working claude redraws its spinner about once a second, so 30 seconds without output and without the working footer means the turn is over. Status is kept in memory only; after a ccfleet restart the pane decides until the next event.
+- **How to apply:** Thresholds are constants at the top of `lib/sessionStatus.js`, and each rule has a case in `test/sessionStatus.test.js`.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** A hook event is tied to a tmux session by process ID (the hook's parent is claude), not by folder.
+- **Why:** Several claude processes can run in one project folder, for example a `claude -p` job next to the interactive session, and each would otherwise change the other's status and send alerts. ccfleet starts claude as the pane's own process; for a claude typed into a shell, the parent process is compared. The process ID is used in memory and is not stored in the history. If neither matches, status comes from the pane and no alert is sent.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The hook is a small Node script that picks out a few fields, rather than Claude Code's built-in HTTP hook.
+- **Why:** The HTTP hook posts the full payload, including prompts, replies and tool input, needs the token in the settings file or environment, and is not supported for `SessionStart`. The script forwards only event names, IDs, the folder and short codes, and reads the token from a file only the user can read. Starting Node took 0.35 seconds on the test machine, so the hooks run with `async`, except `SessionEnd`. Background hooks can overtake each other; each sends its start time and an overtaken event does not change the status.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The hook endpoint checks the socket address, the `Host` header, the absence of proxy headers, and a token, and sits outside basic auth.
+- **Why:** The server listens on every interface, and a tunnel or reverse proxy on the same host also connects from loopback, so the address alone proves nothing. The token stops other local users and web pages. It is stored in the state directory rather than `.env`, so it is not passed on to sessions through the environment, and it is separate from the dashboard password because it only allows adding events. Another process running as the same user could read it and add false events; such a process can already control the tmux sessions directly.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** Event history is a single JSON Lines file that is also held in memory.
+- **Why:** Events are small (about 170 bytes) and few, so 5 MB holds roughly 30,000 of them and a filter over the list is quick. Appending one line cannot damage older ones, and a line cut off by a crash is skipped on the next start. A database would add a dependency for no gain at this size. Event IDs are based on the clock so they keep rising even if the file is deleted.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** Alert URLs must use https unless they point at localhost, and alerts are sent only for sessions in tmux.
+- **Why:** The ntfy topic and the token are secrets, and an alert may carry a project name. A self-hosted server on a VPN over plain http is refused; put it behind TLS or run it on the same host. The destination is read from the environment at startup, never from a request, and redirects are not followed, so the feature cannot be used to reach other hosts. Before sending, ccfleet checks that the session still needs input, because `PermissionRequest` also fires for calls that Claude Code goes on to deny by itself. That check needs a tmux session.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The dashboard shows each session as a stoplight with no measure of progress.
+- **Why:** A session has a state, not a finish line. Position, a symbol and a text label carry the same meaning as the color. Lights keep name order instead of sorting by urgency, so each project stays in one place; the "Needs you" list is the sorted view.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** The dashboard counts output tokens only.
+- **Why:** Cache reads make up most input tokens and grow with every tool call, so a total would mostly show conversation length. Output is closer to work done.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+---
+
+- **Assumption:** A question is answered in Claude or the terminal; the dashboard has no answer buttons yet.
+- **Why:** Answering from the page means pressing keys in a live dialog that may have changed since it was drawn. That needs its own check that the dialog is still the same one.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-21
+
+
+---
+
 - **Assumption:** Whether a project accepts prompts from agents can be changed only by a command run in a terminal on the ccfleet host, not through the API or the dashboard.
 - **Why:** ccfleet does not authenticate people, so an API route the dashboard could use is one an agent could use. The command needs a terminal and the project's name typed back, which stops an accidental or casually injected change. It does not stop a session with a shell on the host: that session runs as the same user and could edit the state file or type into tmux itself. Limits are constants rather than `.env` settings because ccfleet's `.env` can be edited through its own API when ccfleet sits in one of its roots.
 - **Recorded by:** Claude (Opus 5.6)

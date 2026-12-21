@@ -590,10 +590,7 @@ function renderSessionRow(s) {
 
   const openBtn = elem('button', 'primary', 'Open');
   openBtn.type = 'button';
-  openBtn.addEventListener('click', () => {
-    const u = state.config.remote_control_url;
-    if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
-  });
+  openBtn.addEventListener('click', openClaude);
 
   const items = [];
   if (state.config.ttyd_url) items.push({ label: 'Attach terminal', action: openTerminal });
@@ -612,6 +609,11 @@ function renderSessionRow(s) {
   const li = elem('li', `session-row ${s.ui}`);
   li.append(line);
   return li;
+}
+
+function openClaude() {
+  const u = state.config.remote_control_url;
+  if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
 }
 
 function openTerminal() {
@@ -1363,17 +1365,40 @@ function parseHash(hash) {
   }
 }
 
+const VIEWS = { '#/lights': 'board', '#/projects': 'projects' };
+const NAV = { dashboard: 'nav-dashboard', board: 'nav-lights', projects: 'nav-projects' };
+let dashboard = null;
+
+// Which page the address names; anything unknown is the dashboard.
+function currentView() {
+  if (state.detail) return 'detail';
+  return VIEWS[window.location.hash] || 'dashboard';
+}
+
+function needsProjectData() {
+  return ['projects', 'detail'].includes(currentView());
+}
+
 function route() {
   const target = parseHash(window.location.hash);
   const same = target && state.detail && state.detail.root === target.root && state.detail.name === target.name;
   if (!same) {
     state.detail = target ? { ...target, data: null, error: null, filter: 'all', expanded: new Set(), loading: false, previewOpen: true } : null;
   }
-  el.listView.hidden = Boolean(target);
+  const view = currentView();
+  document.body.dataset.view = view;
+  dashboard.show(view === 'dashboard' || view === 'board' ? view : null);
+  for (const [name, id] of Object.entries(NAV)) {
+    const on = name === view || (name === 'projects' && view === 'detail');
+    if (on) $(id).setAttribute('aria-current', 'page');
+    else $(id).removeAttribute('aria-current');
+  }
+  el.listView.hidden = view !== 'projects';
   el.detailView.hidden = !target;
   if (!target) {
     document.title = 'ccfleet';
     el.detailView.replaceChildren();
+    if (view === 'projects') refresh();
     return;
   }
   if (!same) {
@@ -1450,7 +1475,7 @@ function renderDetail() {
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fkey : null;
 
   const back = elem('a', 'back-link', '← All projects');
-  back.href = '#/';
+  back.href = '#/projects';
   const nodes = [back];
 
   if (!d.data) {
@@ -1935,6 +1960,10 @@ el.renameForm.addEventListener('submit', async (e) => {
 // ---- system ----
 
 el.refresh.addEventListener('click', async () => {
+  if (!needsProjectData()) {
+    await Promise.all([dashboard.refresh(), refreshResources()]);
+    return;
+  }
   await refreshRoots();
   await refresh();
 });
@@ -1970,10 +1999,17 @@ el.projectSearch.addEventListener('input', () => {
   state.collapsed = loadCollapsed();
   if (state.rootFilter !== 'all') state.openRoot = state.rootFilter;
   await Promise.all([loadConfig(), refreshRoots()]);
+  dashboard = window.ccfleetDashboard({ api, button, detailHash, duration, elem, fmtBytes, fmtClock, fmtTokens, openClaude });
   window.addEventListener('hashchange', route);
   route();
   await Promise.all([refresh(), refreshResources()]);
-  // A hidden tab has nobody to show changes to.
-  setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  // A hidden tab has nobody to show changes to. The dashboard and the light
+  // board refresh themselves, so only the header needs a poll there.
+  const poll = () => {
+    if (document.hidden) return;
+    if (needsProjectData()) refresh();
+    else refreshResources();
+  };
+  setInterval(poll, POLL_MS);
+  document.addEventListener('visibilitychange', poll);
 })();
