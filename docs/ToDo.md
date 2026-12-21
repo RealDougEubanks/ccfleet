@@ -5,6 +5,7 @@
 - [x] **Focus layout** — done on `feature/focus-layout`. Status comes from the tmux pane (see docs/assumptions.md); a Claude Code hook channel is still wanted for the detail dashboard.
 - [x] **Project detail dashboard** — done on `feature/focus-layout`. Left out: the task-list panel (no session in use writes one) and a "tokens today" tile. Status still comes from the pane; a hook channel would make it exact.
 - [x] **Scheduled prompts** — done: cron schedules per project on the detail page, typed into the session with `tmux send-keys`, skipped when the session is busy.
+- [ ] **Scheduled tasks on the project page** — show jobs run by launchd, cron or systemd beside scheduled prompts, with their last result and a missed badge. Specification: [scheduledTasksSpec.md](scheduledTasksSpec.md).
 - [x] **MCP server for ccfleet** — done as a local stdio bridge (`bin/ccfleet-mcp.js`, `docs/mcp.md`). A remote `/mcp` endpoint can come later if claude.ai connectors are wanted.
 - [x] **Rename a project** — done: folder, Claude history with `cwd` rewritten, `~/.claude.json`, ccfleet state and the Remote Control name, with backup and rollback. Verified that `claude --continue` resumes the conversation after a rename.
 - [x] **Terminal preview on the detail page** — done.
