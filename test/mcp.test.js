@@ -4,6 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { configFromEnv, createClient } = require('../mcp/client');
 const { handleMessage } = require('../mcp/server');
+const { EventEmitter } = require('node:events');
+const { serve } = require('../mcp/server');
 const { TOOLS } = require('../mcp/tools');
 
 const quiet = () => {};
@@ -135,4 +137,65 @@ test('tools call the right endpoints', async () => {
   r = await call('kill_session', { name: 'ghost', confirm: true }, client);
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /no project "ghost"/);
+});
+
+test('send_prompt, wait_for_session and read_reply call the v1 endpoints', async () => {
+  const id = 'ab'.repeat(16);
+  const { calls, client } = fakeClient({
+    'POST /api/v1/projects/app/messages': () => ({ message_id: id }),
+    'GET /api/v1/projects/app/wait': () => ({ outcome: 'finished' }),
+    [`GET /api/v1/messages/${id}/reply`]: () => ({ status: 'finished', reply: 'ok' }),
+  });
+  await call('send_prompt', { name: 'app', root: 'work', prompt: 'hi' }, client);
+  assert.deepEqual(calls.at(-1), ['POST', '/api/v1/projects/app/messages?root=work', { prompt: 'hi' }]);
+  await call('wait_for_session', { name: 'app', message_id: id, timeout_seconds: 5 }, client);
+  assert.equal(calls.at(-1)[1], `/api/v1/projects/app/wait?message_id=${id}&timeout_seconds=5`);
+  assert.equal(calls.at(-1)[2].timeoutMs, 20000);
+  await call('read_reply', { message_id: id, max_chars: 100 }, client);
+  assert.equal(calls.at(-1)[1], `/api/v1/messages/${id}/reply?max_chars=100`);
+  const before = calls.length;
+  const bad = [
+    ['send_prompt', { name: 'app', prompt: '' }], ['send_prompt', { name: 'app', prompt: 'x'.repeat(4001) }],
+    ['wait_for_session', { name: 'app', timeout_seconds: 91 }], ['wait_for_session', { name: 'app', message_id: 'x' }],
+    ['read_reply', { message_id: '../../sessions' }], ['read_reply', { message_id: id, max_chars: 20001 }],
+  ];
+  for (const [tool, args] of bad) assert.equal((await call(tool, args, client)).result.isError, true, tool);
+  assert.equal(calls.length, before);
+});
+
+test('no tool can open a project to agents', async () => {
+  const { calls, client } = fakeClient({});
+  const r = await call('set_project_settings', { name: 'app', model: null, effort: null, skip_permissions: null, agent_prompts: true }, client);
+  assert.equal(r.result.isError, true);
+  assert.equal(calls.length, 0);
+  assert.ok(TOOLS.every((t) => !JSON.stringify(Object.keys(t.schema.shape)).includes('agent_prompts')));
+});
+
+test('a refusal from ccfleet is told apart from one by the access proxy', async () => {
+  const respond = (body) => createClient({ baseUrl: 'https://h' }, async () => new Response(JSON.stringify(body), { status: 403 }));
+  await assert.rejects(respond({ error: 'off', code: 'AGENT_PROMPTS_OFF' }).get('/api/x'), { code: 'API', message: 'off' });
+  await assert.rejects(respond({ error: 'denied' }).get('/api/x'), { code: 'AUTH' });
+});
+
+test('cancelling a call aborts its request and sends no answer', async () => {
+  const input = Object.assign(new EventEmitter(), { setEncoding() {} });
+  const lines = [];
+  let started;
+  const running = new Promise((resolve) => { started = resolve; });
+  let stopped;
+  const aborted = new Promise((resolve) => { stopped = resolve; });
+  const client = createClient({ baseUrl: 'https://h' }, (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => { stopped(); reject(signal.reason); });
+    started();
+  }));
+  serve(client, { input, output: { write: (l) => lines.push(JSON.parse(l)) } });
+  const say = (msg) => input.emit('data', `${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`);
+  say({ id: 7, method: 'tools/call', params: { name: 'wait_for_session', arguments: { name: 'app' } } });
+  await running;
+  say({ method: 'notifications/cancelled', params: { requestId: 99 } });
+  say({ method: 'notifications/cancelled', params: { requestId: 7 } });
+  await aborted;
+  say({ id: 8, method: 'ping' });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(lines.map((l) => l.id), [8]);
 });

@@ -47,3 +47,23 @@ test('pane commands all use a pane target', async () => {
   await tmux.sendPrompt('app', 'hi');
   for (const args of await calls()) assert.equal(targetOf(args), '=app:', args[0]);
 });
+
+test('sendPrompt types long text in pieces and submits once', async () => {
+  const typed = async (text) => {
+    await fs.rm(path.join(dir, 'calls.txt'), { force: true });
+    await tmux.sendPrompt('app', text);
+    const all = await calls();
+    assert.deepEqual(all.filter((a) => a.at(-1) === 'Enter').length, 1);
+    assert.equal(all.at(-1).at(-1), 'Enter');
+    return all.slice(0, -1).map((a) => a.at(-1));
+  };
+  const long = `${'a'.repeat(499)}😀${'b'.repeat(700)}`;
+  const parts = await typed(long);
+  assert.equal(parts.join(''), long);
+  assert.ok(parts.length >= 3 && parts.every((p) => p.length <= 500));
+  // A trailing ; would end the tmux command; a trailing \\ would swallow Enter.
+  assert.deepEqual(await typed('run it;'), ['run it\\;']);
+  assert.deepEqual(await typed('path\\'), ['path\\ ']);
+  for (const bad of ['', 'two\nlines', 42]) await assert.rejects(tmux.sendPrompt('app', bad), { code: 'INVALID_PROMPT' });
+  await assert.rejects(tmux.sendPrompt('a b', 'x'), { code: 'INVALID_SESSION' });
+});

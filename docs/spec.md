@@ -460,6 +460,64 @@ A schedule:
 - With `start_if_stopped`, a run with no session starts one (with `--continue`), waits until claude is idle, then sends.
 - Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
 
+A schedule whose prompt was written by an agent also has `"agent": { "sender", "hop" }`. A `POST`, or a `PUT` that changes the prompt, counts as an agent's unless it carries the `Origin` header browsers send and no `X-Ccfleet-Sender`. It is refused with 403 (`AGENT_PROMPTS_OFF`, `HOP_LIMIT`) unless the project accepts prompts from agents. Each run of such a schedule is checked again, counted against the rate limits and marked like a sent prompt; a refusal is recorded as `failed` with the refusal's code. Saving a new prompt from the dashboard makes the schedule the user's. Schedules written before this field existed count as the user's.
+
+### Prompts between agents
+
+One session's agent can prompt another project's session. The MCP tools `send_prompt`, `wait_for_session` and `read_reply` use these endpoints. [coordinator.md](coordinator.md) covers setup, limits and what is not protected.
+
+**Permission.** `agent_prompts: true` in a project's entry in `project-settings.json`, absent by default. Only `bin/ccfleet-agent-prompts.js`, run in a terminal on the host, turns it on. The API shows it in `overrides` and refuses to change it: a settings `PUT` with the field gets 403 `AGENT_PROMPTS_LOCKED`. It follows a rename, and is cleared when a repo is created or cloned under the name. While it is on, an agent's settings `PUT` that would turn permission prompts off gets 403 `PERMISSIONS_LOCKED`.
+
+**Sender.** The header `X-Ccfleet-Sender: <host>[/<tmux session>]`, which is not verified. It becomes the project key when the host is this one and the session belongs to a project, else `host:<host>[/<session>]`, or `unknown:` without a valid header.
+
+**Text.** Control and invisible characters are removed and whitespace is collapsed. The typed line is:
+
+```
+[ccfleet agent message <id>] This was sent by another Claude session, which identifies itself as "<sender>" (hop 1 of 2), not typed by the user. … The request, up to the end marker: <prompt> [end ccfleet agent message <id>]
+```
+
+**Limits.** 2 hops; in any hour 30 prompts per sender, 12 per project and 60 in all. A sender's hop is one more than the highest hop it received in the last 2 hours. They are worked out from `agent-messages.json` in the state directory (mode `0600`; ids, projects, senders, sizes and hashes of the last 7 days, at most 1000). If that file is unreadable, nothing is sent.
+
+#### `POST /api/v1/projects/:project_name/messages`
+
+Body `{ "prompt": "…" }`, at most 4000 characters after cleaning; `?root=` as usual. JSON content type required.
+
+201: `{ "message_id": "<32 hex>", "project": "<key>", "sender", "hop": 1, "max_hops": 2, "sent_at": "…" }`
+
+| Status | `code` |
+|---|---|
+| 400 | `INVALID_REQUEST`, `INVALID_PROMPT` (empty, too long, or containing the marker) |
+| 403 | `AGENT_PROMPTS_OFF`, `HOP_LIMIT` |
+| 404 | `PROJECT_NOT_FOUND`, `UNKNOWN_ROOT` |
+| 409 | `NO_SESSION`, `SESSION_BUSY`, `SESSION_NEEDS_INPUT`, `SESSION_NOT_READY`, `INPUT_DRAFT`, `INPUT_NOT_READY` (no empty input box on screen) |
+| 429 | `RATE_LIMITED` |
+| 500 | `AGENT_MESSAGES_FILE_INVALID` and other state file errors |
+| 502 | `DELIVERY_FAILED` (tmux failed; part of the text may be in the input box) |
+
+Refusals type nothing and do not count against the limits.
+
+#### `GET /api/v1/projects/:project_name/wait`
+
+Query: `message_id` (optional), `timeout_seconds` (1 to 90, default 60; Cloudflare closes requests at 100). Looks every 2 seconds and stops when the client disconnects. At most 20 waits at once (429 `WAIT_LIMIT`).
+
+200: `{ "outcome", "project", "message_id", "picked_up", "session_state", "detail", "waited_ms" }`
+
+- `finished`: with a `message_id`, the transcript shows that message and the end of its turn. Without one, claude was seen working and then idle twice in a row.
+- `needs_input`: a question is on screen; `detail` holds it.
+- `ended`: no session, or claude has exited.
+- `already_idle`: no `message_id`, and claude was idle at the first look.
+- `timeout`: none of these yet. `picked_up` says whether the message has reached the transcript.
+
+#### `GET /api/v1/messages/:message_id/reply`
+
+Query: `max_chars` (1 to 20000, default 8000). 404 `MESSAGE_NOT_FOUND` for an unknown id.
+
+200: `{ "message_id", "project", "session_state", "status", "reply", … }`
+
+- `finished`: `reply` is the text of the turn's last message, without tool calls, tool output, thinking or subagents, and with control and invisible characters removed. Also `truncated`, `total_chars`, `interrupted`, `api_error` and `note`. If a background task the turn started reports back, claude's follow-up counts as part of the same turn, so a later read can return a newer answer.
+- `not_finished`, `not_matched` (the message is not in the project's transcripts): `reply` is `null` and `message` explains.
+
+**Audit log.** Lines with `audit: true`: `agent_prompt_sent`, `agent_prompt_refused`, `agent_prompt_failed`, `agent_schedule_released`, `agent_schedule_refused`, `agent_settings_refused`, `agent_reply_read`. They hold ids, sender, IP, size, SHA-256 and code, never text, and are written at any `LOG_LEVEL`.
 ### Event feed
 
 What happened in each session: events reported by Claude Code hooks, and things ccfleet did itself.
@@ -737,6 +795,13 @@ ccfleet/
 │   ├── roots.js         ← GIT_ROOT / CCFLEET_ROOTS parsing, project identity
 │   ├── rootSettings.js  ← root display names and defaults
 │   ├── stateDir.js      ← state directory and atomic JSON writes
+│   ├── promptDelivery.js ← types a prompt into an idle session (schedules and agents)
+│   ├── projectStatus.js ← what a session is doing, for code that acts on it
+│   ├── agentMessaging.js ← prompts between agents: rules, marking, wait, read
+│   ├── agentMessages.js ← record of those prompts, hop and rate limits
+│   ├── agentRoutes.js   ← their /api/v1 routes
+│   ├── agentSender.js   ← who a request says it is from
+│   ├── agentTurn.js     ← follows one prompt through Claude's transcript
 │   ├── eventFeed.js     ← event routes; ties together the modules below
 │   ├── eventSchema.js   ← event types, reason codes, hook payload schema
 │   ├── eventStore.js    ← events.jsonl history

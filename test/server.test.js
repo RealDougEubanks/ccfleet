@@ -56,6 +56,12 @@ function post(url, body, extraHeaders = {}, method = 'POST') {
   });
 }
 
+// Browsers add Origin to a page's own POST and PUT; without it ccfleet takes
+// the caller for an agent.
+function dash(url, body, method = 'POST') {
+  return post(url, body, { Origin: base }, method);
+}
+
 function del(url) {
   return fetch(`${base}${url}`, { method: 'DELETE' });
 }
@@ -1036,14 +1042,14 @@ test('scheduled prompt routes create, list, update, run and delete', async () =>
   const dir = path.join(tmpGitRoot, 'schedproj');
   await fs.mkdir(path.join(dir, '.git'), { recursive: true });
   try {
-    let res = await post('/api/projects/schedproj/schedules', { cron: '0 9 * * *', prompt: 'nightly check' });
+    let res = await dash('/api/projects/schedproj/schedules', { cron: '0 9 * * *', prompt: 'nightly check' });
     assert.equal(res.status, 201);
     const created = await res.json();
     assert.equal(created.project, 'schedproj');
 
-    assert.equal((await post('/api/projects/schedproj/schedules', { cron: 'bad', prompt: 'x' })).status, 400);
-    assert.equal((await post('/api/projects/missing/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 404);
-    assert.equal((await post('/api/projects/..%2Fx/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 400);
+    assert.equal((await dash('/api/projects/schedproj/schedules', { cron: 'bad', prompt: 'x' })).status, 400);
+    assert.equal((await dash('/api/projects/missing/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 404);
+    assert.equal((await dash('/api/projects/..%2Fx/schedules', { cron: '0 9 * * *', prompt: 'x' })).status, 400);
     res = await fetch(`${base}/api/projects/schedproj/schedules`, { method: 'POST', body: 'x', headers: { 'Content-Type': 'text/plain' } });
     assert.equal(res.status, 415);
 
@@ -1099,7 +1105,7 @@ test('POST /api/projects/:name/rename renames the folder and moves ccfleet state
 
     await put('/api/projects/renme/autostart', { enabled: true });
     await put('/api/projects/renme/settings', { model: null, effort: 'high', skip_permissions: null });
-    await post('/api/projects/renme/schedules', { cron: '0 9 * * *', prompt: 'hi' });
+    await dash('/api/projects/renme/schedules', { cron: '0 9 * * *', prompt: 'hi' });
 
     const res = await post('/api/projects/renme/rename', { new_name: 'renamed' });
     assert.equal(res.status, 200);

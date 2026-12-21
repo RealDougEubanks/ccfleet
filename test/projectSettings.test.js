@@ -129,3 +129,31 @@ test('an invalid file is reported and never overwritten', async (t) => {
     assert.equal(await fs.readFile(file, 'utf8'), body);
   }
 });
+
+test('agent_prompts changes only through setAgentPrompts and survives other changes', async (t) => {
+  const { mod } = await freshSettings(t);
+  await assert.rejects(mod.setSettings('proj', { ...INHERIT, agent_prompts: true }), { code: 'AGENT_PROMPTS_LOCKED' });
+  await assert.rejects(mod.setSettings('proj', { ...INHERIT, agent_prompts: null }), { code: 'AGENT_PROMPTS_LOCKED' });
+  await mod.setAgentPrompts('proj', true);
+  await mod.setSettings('proj', { ...INHERIT, model: 'm' });
+  assert.deepEqual(await mod.getSettings('proj'), { model: 'm', agent_prompts: true });
+  await mod.setAgentPrompts('proj', false);
+  assert.deepEqual(await mod.getSettings('proj'), { model: 'm' });
+  await mod.setAgentPrompts('proj', true);
+  await mod.clearSettings('proj');
+  assert.deepEqual(await mod.getSettings('proj'), {});
+  await assert.rejects(mod.setAgentPrompts('../x', true), { code: 'INVALID_PROJECT' });
+});
+
+test('a change made by another process is seen at once', async (t) => {
+  const { mod, file } = await freshSettings(t);
+  assert.deepEqual(await mod.getSettings('proj'), {});
+  const put = async (projects) => {
+    await fs.writeFile(`${file}.new`, JSON.stringify({ version: 1, projects }));
+    await fs.rename(`${file}.new`, file);
+  };
+  await put({ proj: { agent_prompts: true } });
+  assert.deepEqual(await mod.getSettings('proj'), { agent_prompts: true });
+  await put({ proj: { model: 'm' } });
+  assert.deepEqual(await mod.getSettings('proj'), { model: 'm' });
+});

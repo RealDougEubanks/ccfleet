@@ -35,6 +35,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY server.js ./
 COPY lib/ ./lib/
 COPY public/ ./public/
+# docker exec -it <container> node bin/ccfleet-agent-prompts.js on <project>
+COPY bin/ccfleet-agent-prompts.js ./bin/
 
 # node:22-alpine ships with a non-root 'node' user at UID/GID 1000.
 # Reuse it rather than creating a duplicate group.

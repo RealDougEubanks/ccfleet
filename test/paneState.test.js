@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { MAX_DETAIL_LENGTH, canShowDialog, hasDraft, parsePane } = require('../lib/paneState');
+const { MAX_DETAIL_LENGTH, canShowDialog, hasDraft, inputState, parsePane } = require('../lib/paneState');
 
 const RULE = '────────────────────────────────────────';
 const PLAN = { five_hour_pct: null, seven_day_pct: 10 };
@@ -141,6 +141,18 @@ test('parsePane reads a footer cut short by a narrow pane as working', () => {
   for (const cut of ['esc to …', 'esc to inter…']) {
     assert.equal(parsePane(`✻ Cooked for 5m · done 1:42 PM\n${FOOTER} · a plan · ${cut}`).state, 'working', cut);
   }
+});
+
+test('inputState tells an empty box, a draft and no box apart', () => {
+  assert.equal(inputState(box('❯ ')), 'empty');
+  assert.equal(inputState(box('❯ \u001b[2mTry this\u001b[0m')), 'empty');
+  assert.equal(inputState(box('❯ \u001b[2ma suggestion that\n  wraps\u001b[0m')), 'empty');
+  assert.equal(inputState(box('❯ typed')), 'draft');
+  assert.equal(inputState(box('❯ \n  typed on the second line')), 'draft');
+  assert.equal(inputState('just output'), 'missing');
+  assert.equal(inputState('❯ \nno border below'), 'draft');
+  assert.equal(inputState('❯ '), 'missing');
+  assert.equal(inputState(null), 'missing');
 });
 
 test('canShowDialog tells a dialog from a reply that asks a question', () => {

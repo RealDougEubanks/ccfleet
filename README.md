@@ -257,7 +257,7 @@ The hook also fills the event feed (`GET /api/events`) and makes phone alerts po
 
 ## Use ccfleet from Claude (MCP)
 
-`bin/ccfleet-mcp.js` is a local MCP server. Claude Desktop or Claude Code can use it to create, clone and list repos, start and stop sessions, set Start at boot and settings, and manage scheduled prompts. It talks to ccfleet over the same URL you use for the dashboard, with any Cloudflare Access headers you give it. See [docs/mcp.md](docs/mcp.md).
+`bin/ccfleet-mcp.js` is a local MCP server. Claude Desktop or Claude Code can use it to create, clone and list repos, start and stop sessions, set Start at boot and settings, manage scheduled prompts, and send work to other sessions and read their answers. It talks to ccfleet over the same URL you use for the dashboard, with any Cloudflare Access headers you give it. See [docs/mcp.md](docs/mcp.md).
 
 ## ⚠ Warning: CLAUDE_SKIP_PERMISSIONS
 

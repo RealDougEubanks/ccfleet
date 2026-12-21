@@ -16,7 +16,22 @@
 | `rename_project` | Renames a project and moves its Claude history and ccfleet state. Needs `confirm: true`; the session must be stopped. |
 | `set_start_at_boot` | Turns Start at boot on or off. |
 | `set_project_settings` | Model, effort and permission-prompt overrides (`null` inherits). |
-| `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule` | Scheduled prompts. Delete needs `confirm: true`. |
+| `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule` | Scheduled prompts. Delete needs `confirm: true`. Creating one, or changing its prompt, needs a project that accepts prompts from agents. |
+| `send_prompt` | Types a prompt into a project's running session and returns a `message_id`. Needs a project that accepts prompts from agents. |
+| `wait_for_session` | Waits up to 90 seconds until the answer is finished, the session needs input, or it ends. |
+| `read_reply` | The final text answered to a `message_id`. |
+
+## Prompts between sessions
+
+`send_prompt`, `wait_for_session` and `read_reply` let one session hand work to another:
+
+1. `send_prompt { name, root?, prompt }` returns `{ message_id, project, sender, hop, max_hops, sent_at }`. `prompt` is at most 4000 characters; line breaks become spaces.
+2. `wait_for_session { name, root?, message_id?, timeout_seconds? }` returns an `outcome`: `finished`, `needs_input`, `ended`, `timeout` (call it again) or, without a `message_id`, `already_idle`. With a `message_id` it looks for that message in the session's transcript, so it never takes the screen from before the prompt for the end of the answer.
+3. `read_reply { message_id, max_chars? }` returns a `status`: `finished` with the `reply`, `not_finished`, or `not_matched`.
+
+Every project refuses such prompts until the user opens it on the ccfleet host with `bin/ccfleet-agent-prompts.js`. No tool can do that; `set_project_settings` refuses the field. A send is refused, never queued, when the session is working, is waiting for an answer, or has unsent text in its input box. Limits, what the marking looks like, and what the sender's name is worth are in [coordinator.md](coordinator.md), with a ready-made coordinator role.
+
+**Schedules:** `create_schedule`, and `update_schedule` with a new prompt, are refused with `AGENT_PROMPTS_OFF` for a project that isn't open to agents. Schedules that exist already keep running, and the tools can still pause, re-time, run and delete them. To add one to a closed project, use the dashboard.
 
 ## Install
 
@@ -83,5 +98,9 @@ Tool errors come back as text Claude can read: ccfleet's own message (for exampl
 - **redirected the request**: Cloudflare Access sent a login page, so the headers are missing or wrong.
 - **non-JSON**: `CCFLEET_URL` points somewhere else.
 - **cannot reach ccfleet**: the network path is down.
+
+ccfleet's own refusals (for example "claude is working") are passed on as they are.
+
+The bridge tells ccfleet its host name and, inside tmux, its session name (header `X-Ccfleet-Sender`). A cancelled call stops the request, and ccfleet stops looking at the session.
 
 The bridge logs one JSON line per tool call to stderr, with the tool name, result and timing. It never logs arguments, headers or responses.
