@@ -124,8 +124,9 @@ test('the command installs, dry-runs, uninstalls and reports errors', () => {
   assert.match(run('--state-dir', '/s'), /Nothing to change/);
   assert.match(run('--uninstall'), /Removed/);
   assert.deepEqual(read(), {});
-  fs.writeFileSync(file, 'nope');
-  const failed = spawnSync(process.execPath, [CLI, '--settings', file], { env, encoding: 'utf8' });
+  const broken = path.join(dir, 'broken.json');
+  fs.writeFileSync(broken, 'nope');
+  const failed = spawnSync(process.execPath, [CLI, '--settings', broken], { env, encoding: 'utf8' });
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /SETTINGS_INVALID/);
   assert.equal(spawnSync(process.execPath, [CLI, '--bogus'], { env }).status, 1);
