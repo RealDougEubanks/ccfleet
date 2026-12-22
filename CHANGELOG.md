@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Theme menu: light, dark, or follow the device.
 
 ### Changed
+- Buttons, links, headings, labels and statuses use Title Case, and headings and badges are no longer in all capitals. Full sentences are unchanged.
 - **Schedules created over MCP or by scripts need an opened project.** Creating a scheduled prompt, or changing one's text, is refused for projects that don't accept prompts from agents, unless it comes from the dashboard. Existing schedules keep running and can still be paused, re-timed, run and deleted from anywhere.
 - While a project accepts prompts from agents, only the dashboard can turn its permission prompts off.
 - The settings file is re-read when it changes on disk.

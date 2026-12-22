@@ -10,9 +10,9 @@ const pr = (number, state, checks = {}) => ({
 const look = (activity, prs) => { const l = lightFor(activity, prs); return [l.color, l.label, l.pull_request && l.pull_request.number]; };
 
 test('a session waiting for the user is red and says why', () => {
-  assert.deepEqual(look({ state: 'needs_input', reason: 'question' }), ['red', 'Has a question', null]);
-  assert.deepEqual(look({ state: 'needs_input', reason: null }), ['red', 'Needs an answer', null]);
-  assert.deepEqual(look({ state: 'needs_input', reason: 'toString' }), ['red', 'Needs an answer', null]);
+  assert.deepEqual(look({ state: 'needs_input', reason: 'question' }), ['red', 'Has a Question', null]);
+  assert.deepEqual(look({ state: 'needs_input', reason: null }), ['red', 'Needs an Answer', null]);
+  assert.deepEqual(look({ state: 'needs_input', reason: 'toString' }), ['red', 'Needs an Answer', null]);
 });
 
 test('red and green win over a pull request', () => {
@@ -23,9 +23,9 @@ test('red and green win over a pull request', () => {
 
 test('an idle session is yellow for an open pull request that is failing or ready', () => {
   const idle = { state: 'idle' };
-  assert.deepEqual(look(idle, [pr(2, 'open', { passed: 3 })]), ['yellow', 'PR ready', 2]);
-  assert.deepEqual(look(idle, [pr(2, 'open')]), ['yellow', 'PR open', 2]);
-  assert.deepEqual(look(idle, [pr(2, 'open', { passed: 3 }), pr(1, 'open', { failed: 1, pending: 1 })]), ['yellow', 'Checks failed', 1]);
+  assert.deepEqual(look(idle, [pr(2, 'open', { passed: 3 })]), ['yellow', 'PR Ready', 2]);
+  assert.deepEqual(look(idle, [pr(2, 'open')]), ['yellow', 'PR Open', 2]);
+  assert.deepEqual(look(idle, [pr(2, 'open', { passed: 3 }), pr(1, 'open', { failed: 1, pending: 1 })]), ['yellow', 'Checks Failed', 1]);
 });
 
 test('drafts, settled or unread pull requests and running checks leave the light off', () => {

@@ -596,7 +596,7 @@ One light per session of a listed project, in name order. Projects that share a 
 {
   "lights": [{
     "key": "work/api", "name": "api", "root": "work", "session_name": "work-api",
-    "color": "yellow", "label": "PR ready", "pull_request": { "number": 58, "url": "https://github.com/…/pull/58" },
+    "color": "yellow", "label": "PR Ready", "pull_request": { "number": 58, "url": "https://github.com/…/pull/58" },
     "detail": null, "since": "2026-06-01T09:00:00.000Z", "subagents": 0
   }],
   "counts": { "red": 0, "yellow": 1, "green": 0, "off": 0 },
@@ -641,7 +641,7 @@ CCFLEET_PEERS=studio=https://studio.example.com,linux=http://100.64.0.7:3001
 CCFLEET_PEER_HEADERS={"studio":{"CF-Access-Client-Id":"…","CF-Access-Client-Secret":"…"}}
 ```
 
-Keys are lowercase, up to 24 characters. Headers are validated like the MCP bridge's. **Reload config** picks up changes; an invalid value is rejected and nothing changes.
+Keys are lowercase, up to 24 characters. Headers are validated like the MCP bridge's. **Reload Config** picks up changes; an invalid value is rejected and nothing changes.
 
 **Response:** `{ "peers": [{ "key", "url", "ok", "error": null|TIMEOUT|UNREACHABLE|AUTH|AUTH_REDIRECT|HTTP_ERROR|BAD_RESPONSE|TOO_LARGE, "sessions": [{ session_name, project_name, root, started_at, last_activity_at, activity: { state, detail }, managed }], "checked_at" }], "config_error": null }`
 
@@ -707,10 +707,10 @@ Single-page app. Three sections, top to bottom:
 - Within a group, sessions that need input come first, then working, then idle, then by name. A banner counts the sessions waiting on the user.
 - Each row shows: status dot and badge (the badge carries the text, so color is never the only signal), project name, badges (autostart failed, prompts off, boot, name clash) and a line saying what claude is doing: the question for needs input, the spinner line for working, or when it last replied and how long it has been idle.
 - **Open** deep-links to `https://claude.ai/code` (Remote Control surface) in a new tab. The ⋯ menu holds:
-  - **Attach terminal** — opens ttyd in a new tab attached to this session (only when `TTYD_URL` is set)
+  - **Attach Terminal** — opens ttyd in a new tab attached to this session (only when `TTYD_URL` is set)
   - **Edit .env** and **Settings** — see Start a Session
-  - **Start at boot** checkbox — see Start a Session
-  - **Kill session** — opens a confirm dialog, then `DELETE`s the session
+  - **Start at Boot** checkbox — see Start a Session
+  - **Kill Session** — opens a confirm dialog, then `DELETE`s the session
 - The menu opens with focus on its first item, arrow keys move between items, and Escape or a click outside closes it. The 5-second refresh waits while a menu is open.
 - If no sessions are running, show a friendly empty state.
 
@@ -721,22 +721,22 @@ Single-page app. Three sections, top to bottom:
 
 ### Start a Session
 - A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).
-- With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root settings** button. With one root, the projects are listed directly.
-- Each row shows: project name, badges, **Start session** and a ⋯ menu with **Edit .env**, **Settings**, **Rename** and **Start at boot**. Active sessions and the detail page have **Rename** too; with a session running it is stopped and started again. The Rename dialog takes the new name and **Use the new name in Claude**, then opens the renamed project's page.
+- With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root Settings** button. With one root, the projects are listed directly.
+- Each row shows: project name, badges, **Start Session** and a ⋯ menu with **Edit .env**, **Settings**, **Rename** and **Start at Boot**. Active sessions and the detail page have **Rename** too; with a session running it is stopped and started again. The Rename dialog takes the new name and **Use the new name in Claude**, then opens the renamed project's page.
 - Tapping "Start session" calls `POST /api/sessions`, then moves the project to the Active Sessions section
-- The **Start at boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
+- The **Start at Boot** checkbox in every ⋯ menu calls `PUT /api/projects/:name/autostart`. If the server rejects the change, the checkbox reverts and an error toast appears.
 - If the last startup run gave up on a project, its name shows an **autostart failed** badge; the tooltip gives the attempt count and error code.
-- **Settings** in every ⋯ menu opens a dialog with Model (text, blank = default), Name in Claude (the Remote Control name's project part, blank = git origin or folder name), Effort, Permission prompts (Default / On / Off) and **Restart the session if it stops**. Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & reload** also calls the reload endpoint. Server errors show inside the dialog.
+- **Settings** in every ⋯ menu opens a dialog with Model (text, blank = default), Name in Claude (the Remote Control name's project part, blank = git origin or folder name), Effort, Permission prompts (Default / On / Off) and **Restart the session if it stops**. Each Default option names the global value. Choosing Off, or inheriting a global Off, shows a warning. Save calls `PUT /api/projects/:name/settings`; for a running session **Save & Reload** also calls the reload endpoint. Server errors show inside the dialog.
 - The menu item reads **Settings •** when the project has overrides. An outlined **prompts off** badge marks every project whose sessions will get `--dangerously-skip-permissions`.
-- **New repo** and **Clone repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
+- **New Repo** and **Clone Repo** buttons sit beside the section heading. Each opens a dialog; the browser checks the name and URL format before sending, and server errors (including the "already exists" message) show inside the dialog.
 - With two or more roots: a switcher above Active sessions (All plus one pill per root with its project count, remembered per browser in `localStorage`) filters both sections. New repo and Clone repo show a root picker that starts on the filtered root. With one root none of this appears.
-- **Root settings** edits the display name and root defaults; the folder is shown read-only. Project Settings Default labels name their source, e.g. "Default (high, from Client 1)".
+- **Root Settings** edits the display name and root defaults; the folder is shown read-only. Project Settings Default labels name their source, e.g. "Default (high, from Client 1)".
 - Projects with `session_conflict` show a **name clash** badge and a disabled Start session button.
 - Running clones appear at the top of the list with a **cloning…** badge and their URL. Failed clones show **clone failed** and git's error until the job expires. A toast reports when a clone started from this page finishes or fails.
 
 ### Project Detail
 - Project names in both sections link to `#/p/<root>/<name>`, which replaces the lists with the project's detail page; **← All projects** or the browser's Back returns. The page polls `GET /api/projects/:name/detail` with the rest of the dashboard every 5 seconds, and nothing polls while the tab is hidden.
-- Header: root chip, name, status badge and the usual badges; the conversation title; a line with what claude is doing, model, effort, permission mode, branch and session uptime. Buttons: **Open**, **Attach terminal**, **Settings**, **Edit .env**, **Kill session**, or **Start session** when none is running.
+- Header: root chip, name, status badge and the usual badges; the conversation title; a line with what claude is doing, model, effort, permission mode, branch and session uptime. Buttons: **Open**, **Attach Terminal**, **Settings**, **Edit .env**, **Kill Session**, or **Start Session** when none is running.
 - A banner with the pending question when the session needs input.
 - Tiles: tokens in this conversation (input including cache, output, cache reads), plan usage (only when Claude's status line shows it, labelled as account-wide), CPU, memory and disk.
 - **Terminal:** the last 30 lines of the session's pane, collapsible.

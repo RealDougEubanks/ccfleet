@@ -12,7 +12,7 @@ generated-by: doc-refresh skill
 
 ## The dashboard
 
-The start page shows a stoplight for every running session: **red** is stopped until you answer, **yellow** is worth a look (a pull request is ready or failing), **green** is working, dark is idle. Below it are the sessions that need you, recent changes and a timeline of the day. **Light board** shows the lights alone, with a wall mode for a spare screen. **Projects** is where you start, stop and set up sessions.
+The start page shows a stoplight for every running session: **red** is stopped until you answer, **yellow** is worth a look (a pull request is ready or failing), **green** is working, dark is idle. Below it are the sessions that need you, recent changes and a timeline of the day. **Light Board** shows the lights alone, with a wall mode for a spare screen. **Projects** is where you start, stop and set up sessions.
 
 The timeline and recent changes need the Claude Code hook: run `node bin/ccfleet-install-hook.js`.
 
@@ -179,7 +179,7 @@ See [`docs/ENV_VARS.md`](docs/ENV_VARS.md) for the full reference.
 
 ## Start sessions at boot
 
-Tick **Start at boot** in any project's ⋯ menu. Whenever ccfleet starts, it starts a session for every ticked project that isn't already running. With the Option C service installed, that includes every boot, before anyone logs in. Use it for projects with scheduled tasks that need a live session.
+Tick **Start at Boot** in any project's ⋯ menu. Whenever ccfleet starts, it starts a session for every ticked project that isn't already running. With the Option C service installed, that includes every boot, before anyone logs in. Use it for projects with scheduled tasks that need a live session.
 
 - Projects start one at a time. A failed start (tmux or the network not ready yet, say) is retried for about two minutes before ccfleet gives up on that project and moves on. A project it gave up on shows an **autostart failed** badge; the ccfleet log has the details (`autostart_failed` events).
 - This also runs when ccfleet restarts, including the dashboard's Restart button. A session you killed by hand comes back after a restart if its box is still ticked.
@@ -214,7 +214,7 @@ CCFLEET_ROOTS=client-1=~/clients/one,client-2=~/clients/two,side=~/side
 - `GIT_ROOT` is the root with key `default`. Its projects keep the session names, autostart entries and settings they had before roots existed, so adding `CCFLEET_ROOTS` to an existing install changes nothing for them. You can also use `CCFLEET_ROOTS` alone.
 - With two or more roots, the dashboard shows a switcher (All plus one button per root, remembered per browser), groups sessions under each root in collapsible sections, and shows one card per root under Start a session. With one root it looks as it always has.
 - Keys are lowercase letters, digits and dashes, up to 24 characters. Sessions in a non-default root are named `<key>-<project>`, so `api` can exist under two clients. Pick keys you will keep: autostart and settings are stored under the key, and renaming it in `.env` orphans them.
-- **Root settings** on each group sets a display name ("Client 1", "Side projects") and root-level Model, Effort and Permission prompts. Settings layer `.env` → root → project, and every Default label says which layer it comes from. Display names and root defaults live in `roots.json` in the state directory; paths stay in `.env` because they decide where ccfleet may create and clone repos.
+- **Root Settings** on each group sets a display name ("Client 1", "Side projects") and root-level Model, Effort and Permission prompts. Settings layer `.env` → root → project, and every Default label says which layer it comes from. Display names and root defaults live in `roots.json` in the state directory; paths stay in `.env` because they decide where ccfleet may create and clone repos.
 - New repo and Clone repo ask which root to use, starting on the one the switcher shows.
 - A root can sit inside another, for example `CCFLEET_ROOTS=clients=~/git/clients` alongside `GIT_ROOT=~/git`; the outer root then leaves that folder out of its list. Two roots cannot point at the same folder, and there can be at most 20. A root that is missing or unreadable (an unplugged drive, say) shows an error in its group without hiding the others.
 - If two projects map to the same tmux session name, for example `work-api` in the default root and `api` in root `work`, both show **name clash** and neither can start until you rename one folder.
@@ -223,7 +223,7 @@ CCFLEET_ROOTS=client-1=~/clients/one,client-2=~/clients/two,side=~/side
 
 ## Per-project settings
 
-Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_EFFORT`, and `CLAUDE_SKIP_PERMISSIONS` for that project only. Leave a field on **Default** to inherit from the project's root, or from `.env` when the root sets nothing. Changes apply the next time the session starts; on a running session, **Save & reload** restarts claude in place with `--continue`.
+Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_EFFORT`, and `CLAUDE_SKIP_PERMISSIONS` for that project only. Leave a field on **Default** to inherit from the project's root, or from `.env` when the root sets nothing. Changes apply the next time the session starts; on a running session, **Save & Reload** restarts claude in place with `--continue`.
 
 - A project that has any override shows **Settings •**. A project whose sessions will run without permission prompts, from an override or from the global setting, shows a red **prompts off** badge.
 - Overrides are stored in `project-settings.json` in the same state directory as the autostart list, not inside the repo. A repo you clone therefore cannot switch off permission prompts for itself.
@@ -231,9 +231,9 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 
 ## Create or clone a repo
 
-**New repo** (next to Start a session) creates `<root>/<name>` in the root you pick and runs `git init` in it. No remote is added and nothing is committed.
+**New Repo** (next to Start a session) creates `<root>/<name>` in the root you pick and runs `git init` in it. No remote is added and nothing is committed.
 
-**Clone repo** runs `git clone` into the root you pick. The folder name comes from the URL unless you type one.
+**Clone Repo** runs `git clone` into the root you pick. The folder name comes from the URL unless you type one.
 
 - ccfleet never writes into a folder that already exists. If the name is taken, the clone is refused with a 409 and nothing on disk changes. Either remove the old folder yourself, or clone by hand into a different folder name. ccfleet does not offer either from the dashboard on purpose.
 - Only `https://`, `ssh://`, and `git@host:owner/repo` URLs are accepted. `http://`, `file://`, local paths, and git's `ext::` transport are refused, and so are HTTPS URLs with a user name or token in them, because git would save it in `.git/config`.
