@@ -30,6 +30,7 @@ Give the coordinator its own folder. While it works, its own session is busy, so
 ## What to ask
 
 - "What is stuck?"
+- "What happened overnight?"
 - "Ask the api session to run its tests and report the failures."
 - "Ask web and api which Node version they use, and compare."
 

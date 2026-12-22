@@ -250,6 +250,12 @@ Jobs that launchd, cron or systemd run for a project can show on its page too. T
 
 ccfleet runs on the same machine as the jobs, so it cannot tell you that the machine is down. Use an outside monitor for that.
 
+## Overnight summary
+
+Set `CCFLEET_SUMMARY_CRON=0 7 * * *` in `.env` and restart ccfleet to find a short summary on the dashboard every morning: what each project did in the last 14 hours and what is left for you. **Write One Now** makes one at any time.
+
+ccfleet sends the recent prompts and answers of your sessions to Claude for this, with the same account the sessions use. That call has no tools, so nothing in those texts can make it act. It costs one short Claude call per summary. Check anything important in the session itself.
+
 ## Exact status and phone alerts
 
 By default ccfleet reads each session's status from its terminal. To have Claude Code report it instead, add ccfleet's hook to your Claude Code settings:

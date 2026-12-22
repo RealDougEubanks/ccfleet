@@ -194,3 +194,11 @@ body.wall .board { min-height: 100vh; }
   .board .signal.large { --d: 40px; }
   .dashboard { gap: 22px; }
 }
+
+/* ---- overnight summary ---- */
+
+.summary { padding: 18px 20px; }
+.summary-headline { margin: 0 0 14px; font-size: 18px; line-height: 1.45; max-width: 75ch; }
+.summary-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 40px; }
+.summary-list li { padding: 12px 0; border-top: 1px solid var(--border); }
+.summary-list p { margin: 6px 0 0; max-width: 85ch; overflow-wrap: anywhere; }

@@ -27,6 +27,9 @@ const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
 const { createTasks } = require('./lib/tasks');
+const { createSummary, summaryConfig } = require('./lib/summary');
+const { createSummaryWriter } = require('./lib/summaryWriter');
+const { recentTurns } = require('./lib/recentTurns');
 const { createScheduler } = require('./lib/scheduler');
 const { createDelivery } = require('./lib/promptDelivery');
 const { createProjectStatus } = require('./lib/projectStatus');
@@ -562,6 +565,44 @@ app.get('/api/overview/today', async (_req, res, next) => {
   try {
     res.json(await overview.day());
   } catch (err) {
+    next(err);
+  }
+});
+
+// ---- overnight summary ----
+
+let summary;
+try {
+  const config = summaryConfig();
+  summary = createSummary({
+    config,
+    history: eventFeed.history,
+    lights: overview.lights,
+    recentTurns: async (key, from) => recentTurns(historyDir(await claudePath(projectForKey(key))), from),
+    write: createSummaryWriter(config),
+    logger,
+  });
+} catch (err) {
+  logger.error({ event: 'config_error', code: err.code }, err.message);
+  process.exit(1);
+}
+
+app.get('/api/summary', async (_req, res, next) => {
+  try {
+    res.json(await summary.status());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Answers at once; the summary takes up to a few minutes.
+app.post('/api/summary', requireJson, async (req, res, next) => {
+  try {
+    summary.request();
+    logger.info({ event: 'summary_requested', ip: req.ip }, 'summary requested');
+    res.status(202).json(await summary.status());
+  } catch (err) {
+    if (err.code === 'SUMMARY_TOO_SOON') return res.status(429).json({ error: err.message, code: err.code });
     next(err);
   }
 });
@@ -1542,6 +1583,7 @@ if (require.main === module) {
     logger.info({ event: 'startup', port: PORT, roots: getRoots().map((r) => ({ key: r.key, path: r.path })) }, 'ccfleet listening');
     eventFeed.start(PORT);
     scheduler.start();
+    summary.start();
     watchdog.start();
     autostart.runAutostart({
       logger,
