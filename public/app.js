@@ -237,7 +237,7 @@ function rootDefaultsSummary(rootKey) {
   const model = layeredSetting('model', rootKey).value || '';
   const effort = layeredSetting('effort', rootKey).value;
   const skip = layeredSetting('skip_permissions', rootKey).value;
-  return `${model.replace(/^claude-/, '')} · ${effort} · prompts ${skip ? 'off' : 'on'}`;
+  return `${model.replace(/^claude-/, '')} · ${titleWord(String(effort))} · Prompts ${skip ? 'Off' : 'On'}`;
 }
 
 async function refreshRoots() {
@@ -247,7 +247,7 @@ async function refreshRoots() {
     state.defaults = data.defaults || {};
     if (state.rootFilter !== 'all' && !rootByKey(state.rootFilter)) state.rootFilter = 'all';
   } catch (err) {
-    showToast(`roots: ${err.message}`, 'error');
+    showToast(`Roots: ${err.message}`, 'error');
   }
 }
 
@@ -258,7 +258,7 @@ async function loadConfig() {
     state.config = await api('/api/config');
     el.ttydRow.hidden = !state.config.ttyd_url;
   } catch (err) {
-    showToast(`config: ${err.message}`, 'error');
+    showToast(`Config: ${err.message}`, 'error');
   }
 }
 
@@ -321,7 +321,7 @@ async function refreshAutostart() {
     state.autostartError = false;
   } catch (err) {
     // Surface once, not on every 5s poll.
-    if (!state.autostartError) showToast(`autostart: ${err.message}`, 'error');
+    if (!state.autostartError) showToast(`Autostart: ${err.message}`, 'error');
     state.autostartError = true;
   }
 }
@@ -332,7 +332,7 @@ async function refreshSettings() {
     state.settings = data.projects || {};
     state.defaults = data.defaults || state.defaults;
   } catch (err) {
-    showToast(`settings: ${err.message}`, 'error');
+    showToast(`Settings: ${err.message}`, 'error');
   }
 }
 
@@ -342,14 +342,14 @@ async function refreshClones() {
     state.clonesError = false;
   } catch (err) {
     // Surface once, not on every 5s poll.
-    if (!state.clonesError) showToast(`clones: ${err.message}`, 'error');
+    if (!state.clonesError) showToast(`Clones: ${err.message}`, 'error');
     state.clonesError = true;
     return;
   }
   for (const c of state.clones) {
     const prev = cloneSeen.get(c.key);
-    if (prev === 'cloning' && c.status === 'done') showToast(`cloned ${c.project_name}`);
-    if (prev === 'cloning' && c.status === 'failed') showToast(`clone of ${c.project_name} failed: ${c.error}`, 'error');
+    if (prev === 'cloning' && c.status === 'done') showToast(`Cloned ${c.project_name}`);
+    if (prev === 'cloning' && c.status === 'failed') showToast(`Clone of ${c.project_name} failed: ${c.error}`, 'error');
     cloneSeen.set(c.key, c.status);
   }
 }
@@ -372,7 +372,7 @@ async function refresh() {
     if (state.projects.some((p) => !rootByKey(p.root))) await refreshRoots();
     render();
     if (state.detail) await refreshDetail();
-    el.lastRefreshed.textContent = `last refreshed ${new Date().toLocaleTimeString()}`;
+    el.lastRefreshed.textContent = `Last Refreshed ${new Date().toLocaleTimeString()}`;
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -382,10 +382,10 @@ async function refresh() {
 // ---- rendering ----
 
 const STATUS_ORDER = { needs: 0, working: 1, idle: 2, exited: 3, unknown: 4 };
-const STATUS_LABEL = { needs: 'needs input', working: 'working', idle: 'idle', exited: 'exited', unknown: 'unknown' };
+const STATUS_LABEL = { needs: 'Needs Input', working: 'Working', idle: 'Idle', exited: 'Exited', unknown: 'Unknown' };
 const STATUS_FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'needs', label: 'Needs input' },
+  { key: 'needs', label: 'Needs Input' },
   { key: 'working', label: 'Working' },
   { key: 'idle', label: 'Idle' },
 ];
@@ -433,7 +433,7 @@ function duration(iso) {
   const then = new Date(iso).getTime();
   if (!iso || Number.isNaN(then)) return null;
   const m = Math.floor(Math.max(0, Date.now() - then) / 60000);
-  if (m < 1) return 'under a minute';
+  if (m < 1) return 'Under a Minute';
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
@@ -444,9 +444,9 @@ function sessionMeta(s, status) {
   const { detail, done_at: doneAt } = s.activity || {};
   if (status === 'needs') return [idleFor && `Waiting ${idleFor}`, detail].filter(Boolean).join(' · ');
   if (status === 'working') return detail || 'Working';
-  if (status === 'exited') return 'claude has exited; the pane is at a shell prompt';
-  if (status === 'unknown') return 'Status unavailable';
-  return [doneAt && `Replied ${doneAt}`, idleFor && `idle ${idleFor}`].filter(Boolean).join(' · ') || 'Idle';
+  if (status === 'exited') return 'Claude has exited; the pane is at a shell prompt';
+  if (status === 'unknown') return 'Status Unavailable';
+  return [doneAt && `Replied ${doneAt}`, idleFor && `Idle ${idleFor}`].filter(Boolean).join(' · ') || 'Idle';
 }
 
 async function refreshPeers() {
@@ -545,15 +545,15 @@ function renderActive() {
 function renderSessionGroup(root, sessions, allInRoot) {
   const open = !state.collapsed.has(root.key);
   const n = (k) => allInRoot.filter((s) => statusFilterKey(s.ui) === k).length;
-  const summary = [`${allInRoot.length} ${allInRoot.length === 1 ? 'session' : 'sessions'}`];
-  if (n('working')) summary.push(`${n('working')} working`);
-  if (n('idle')) summary.push(`${n('idle')} idle`);
+  const summary = [`${allInRoot.length} ${allInRoot.length === 1 ? 'Session' : 'Sessions'}`];
+  if (n('working')) summary.push(`${n('working')} Working`);
+  if (n('idle')) summary.push(`${n('idle')} Idle`);
 
   const toggle = elem('button', 'group-toggle');
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', String(open));
   toggle.append(elem('span', 'chevron'), renderRootChip(root.key), elem('span', 'group-summary', summary.join(' · ')));
-  if (n('needs')) toggle.append(elem('span', 'status-badge needs push-right', `${n('needs')} needs input`));
+  if (n('needs')) toggle.append(elem('span', 'status-badge needs push-right', `${n('needs')} Need Input`));
   toggle.addEventListener('click', () => {
     if (open) state.collapsed.add(root.key);
     else state.collapsed.delete(root.key);
@@ -593,17 +593,17 @@ function renderSessionRow(s) {
   openBtn.addEventListener('click', openClaude);
 
   const items = [];
-  if (state.config.ttyd_url) items.push({ label: 'Attach terminal', action: openTerminal });
+  if (state.config.ttyd_url) items.push({ label: 'Attach Terminal', action: openTerminal });
   items.push(
     { label: 'Edit .env', action: () => openEnvEditor(project) },
     { label: hasOverrides(project) ? 'Settings •' : 'Settings', action: () => openSettings(project) },
     { label: 'Rename', action: () => openRename(project) },
     { node: renderAutostartToggle(project) },
-    { label: 'Kill session', danger: true, action: () => killSession(s) },
+    { label: 'Kill Session', danger: true, action: () => killSession(s) },
   );
 
   const actions = elem('div', 'row-buttons');
-  actions.append(openBtn, renderMenu(`s:${s.key}`, `More actions for ${s.project_name}`, items));
+  actions.append(openBtn, renderMenu(`s:${s.key}`, `More Actions for ${s.project_name}`, items));
   line.append(actions);
 
   const li = elem('li', `session-row ${s.ui}`);
@@ -724,7 +724,7 @@ function readOnlyRow(s, label, openUrl) {
 function renderOtherSessions(list) {
   const group = elem('div', 'session-group');
   const head = elem('div', 'group-toggle static');
-  head.append(elem('span', 'group-summary', `Other Claude sessions in tmux · ${list.length}`));
+  head.append(elem('span', 'group-summary', `Other Claude Sessions in tmux · ${list.length}`));
   head.title = 'Started outside ccfleet and not tied to a project folder';
   const ul = elem('ul', 'session-list');
   const remote = /^https?:\/\//i.test(state.config.remote_control_url) ? state.config.remote_control_url : null;
@@ -734,13 +734,13 @@ function renderOtherSessions(list) {
 }
 
 const PEER_ERRORS = {
-  TIMEOUT: 'did not answer in time',
-  UNREACHABLE: 'unreachable',
-  AUTH: 'refused the credentials',
-  AUTH_REDIRECT: 'redirected to a login page; check its access headers',
-  HTTP_ERROR: 'returned an error',
-  BAD_RESPONSE: 'did not return ccfleet data',
-  TOO_LARGE: 'response too large',
+  TIMEOUT: 'Did Not Answer in Time',
+  UNREACHABLE: 'Unreachable',
+  AUTH: 'Refused the Credentials',
+  AUTH_REDIRECT: 'Redirected to a login page; check its access headers',
+  HTTP_ERROR: 'Returned an Error',
+  BAD_RESPONSE: 'Did Not Return ccfleet Data',
+  TOO_LARGE: 'Response Too Large',
 };
 
 function renderPeers() {
@@ -754,8 +754,8 @@ function renderPeers() {
     const head = elem('div', 'group-toggle static');
     head.append(elem('strong', null, peer.key));
     const needs = peer.sessions.filter((x) => sessionStatus(x) === 'needs').length;
-    head.append(elem('span', 'group-summary', peer.ok ? `${peer.sessions.length} ${peer.sessions.length === 1 ? 'session' : 'sessions'}` : PEER_ERRORS[peer.error] || 'unavailable'));
-    if (needs) head.append(elem('span', 'status-badge needs push-right', `${needs} needs input`));
+    head.append(elem('span', 'group-summary', peer.ok ? `${peer.sessions.length} ${peer.sessions.length === 1 ? 'Session' : 'Sessions'}` : PEER_ERRORS[peer.error] || 'Unavailable'));
+    if (needs) head.append(elem('span', 'status-badge needs push-right', `${needs} Need Input`));
     if (/^https?:\/\//i.test(peer.url)) {
       const link = elem('a', `button-link small${needs ? '' : ' push-right'}`, 'Dashboard');
       link.href = peer.url;
@@ -832,7 +832,7 @@ function renderRootCard(root, available) {
   const btn = elem('button', 'root-card');
   btn.type = 'button';
   btn.setAttribute('aria-expanded', String(open));
-  const label = state.rootErrors.has(root.key) ? 'cannot read this folder' : `${total} projects · ${running} running`;
+  const label = state.rootErrors.has(root.key) ? 'Cannot Read This Folder' : `${total} Projects · ${running} Running`;
   btn.append(renderRootChip(root.key), elem('span', 'root-card-label', label));
   btn.addEventListener('click', () => { state.openRoot = open ? null : root.key; render(); });
   btn.dataset.available = String(available.filter((p) => p.root === root.key).length);
@@ -843,9 +843,9 @@ function renderRootPanel(root, projects) {
   const head = elem('div', 'group-head');
   const title = elem('div', 'group-title');
   title.append(renderRootChip(root.key), elem('code', null, root.path));
-  const settingsBtn = elem('button', 'small', 'Root settings');
+  const settingsBtn = elem('button', 'small', 'Root Settings');
   settingsBtn.type = 'button';
-  settingsBtn.setAttribute('aria-label', `Root settings for ${root.display_name}`);
+  settingsBtn.setAttribute('aria-label', `Root Settings for ${root.display_name}`);
   settingsBtn.addEventListener('click', () => openRootSettings(root.key));
   const right = elem('div', 'group-actions');
   right.append(elem('span', 'group-defaults', rootDefaultsSummary(root.key)), settingsBtn);
@@ -869,7 +869,7 @@ function renderRootPanel(root, projects) {
 }
 
 function renderProjectRow(p, showRoot) {
-  const startBtn = elem('button', 'primary', 'Start session');
+  const startBtn = elem('button', 'primary', 'Start Session');
   startBtn.type = 'button';
   startBtn.disabled = p.session_conflict;
   if (p.session_conflict) startBtn.title = 'Rename one of the clashing folders first';
@@ -882,7 +882,7 @@ function renderProjectRow(p, showRoot) {
     { node: renderAutostartToggle(p) },
   ];
   const actions = elem('div', 'row-buttons');
-  actions.append(startBtn, renderMenu(`p:${p.key}`, `More actions for ${p.name}`, items));
+  actions.append(startBtn, renderMenu(`p:${p.key}`, `More Actions for ${p.name}`, items));
 
   const main = elem('div', 'row-main');
   if (showRoot) main.append(renderRootChip(p.root));
@@ -898,9 +898,9 @@ function renderCloneRow(job) {
   const name = elem('div', 'row-name');
   name.append(elem('span', 'project-name', job.project_name));
   if (job.status === 'cloning') {
-    name.append(elem('span', 'badge cloning', 'cloning…'));
+    name.append(elem('span', 'badge cloning', 'Cloning…'));
   } else {
-    name.append(elem('span', 'badge failed', 'clone failed'));
+    name.append(elem('span', 'badge failed', 'Clone Failed'));
   }
   const detail = elem('div', 'row-detail', job.status === 'failed' ? job.error : job.url);
   const li = elem('li', 'row clone-row');
@@ -918,21 +918,21 @@ function hasOverrides(project) {
 
 function renderPromptsOffBadge(project) {
   if (layeredSetting('skip_permissions', project.root, projectOverrides(project.key)).value !== true) return null;
-  const badge = elem('span', 'badge prompts-off', 'prompts off');
+  const badge = elem('span', 'badge prompts-off', 'Prompts Off');
   badge.title = 'Sessions for this project run with --dangerously-skip-permissions';
   return badge;
 }
 
 function renderConflictBadge(project) {
   if (!project.session_conflict) return null;
-  const badge = elem('span', 'badge failed', 'name clash');
+  const badge = elem('span', 'badge failed', 'Name Clash');
   badge.title = `Another project also maps to tmux session "${project.session_name}". Rename one of the folders.`;
   return badge;
 }
 
 function renderBootBadge(project) {
   if (!state.autostart.has(project.key)) return null;
-  const badge = elem('span', 'badge boot', 'boot');
+  const badge = elem('span', 'badge boot', 'Boot');
   badge.title = 'Starts when ccfleet starts, including at boot';
   return badge;
 }
@@ -946,21 +946,21 @@ function renderAutostartToggle(project) {
 
   const label = elem('label', 'autostart-toggle');
   label.title = 'Start this project\'s session whenever ccfleet starts, including at boot';
-  label.append(input, document.createTextNode('Start at boot'));
+  label.append(input, document.createTextNode('Start at Boot'));
   return label;
 }
 
 function renderAutostartFailure(project) {
   const result = state.autostartResults[project.key];
   if (!result || result.status !== 'failed') return null;
-  const badge = elem('span', 'badge failed', 'autostart failed');
+  const badge = elem('span', 'badge failed', 'Autostart Failed');
   badge.title = `Gave up after ${result.attempts} attempts (${result.error_code}). See the ccfleet log.`;
   return badge;
 }
 
 function renderKeepRunningBadge(project) {
   if (projectOverrides(project.key).keep_running !== true) return null;
-  const badge = elem('span', 'badge boot', 'auto-restart');
+  const badge = elem('span', 'badge boot', 'Auto-Restart');
   badge.title = 'ccfleet restarts this session if it stops';
   return badge;
 }
@@ -978,7 +978,7 @@ async function setAutostart(project, input) {
       body: JSON.stringify({ enabled }),
     });
     state.autostart = new Set(data.projects);
-    showToast(enabled ? `${project.name} will start at boot` : `${project.name} will not start at boot`);
+    showToast(enabled ? `${project.name} Will Start at Boot` : `${project.name} Will Not Start at Boot`);
   } catch (err) {
     input.checked = !enabled;
     showToast(err.message, 'error');
@@ -995,12 +995,12 @@ async function startSession(project, btn) {
       method: 'POST',
       body: JSON.stringify({ project_name: project.name, root: project.root }),
     });
-    showToast(`started ${project.name}`);
+    showToast(`Started ${project.name}`);
     await refresh();
   } catch (err) {
     showToast(err.message, 'error');
     btn.disabled = false;
-    btn.textContent = 'Start session';
+    btn.textContent = 'Start Session';
   }
 }
 
@@ -1013,7 +1013,7 @@ async function killSession(session) {
     if (el.confirm.returnValue !== 'confirm') return;
     try {
       await api(`/api/sessions/${encodeURIComponent(session.session_name)}`, { method: 'DELETE' });
-      showToast(`killed ${session.project_name}`);
+      showToast(`Killed ${session.project_name}`);
       await refresh();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1064,7 +1064,7 @@ el.envSave.addEventListener('click', async () => {
       method: 'PUT',
       body: JSON.stringify({ content: el.envContent.value }),
     });
-    showToast(`.env saved for ${project.name}`);
+    showToast(`.env Saved for ${project.name}`);
     el.envDialog.close();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1094,7 +1094,7 @@ el.envReload.addEventListener('click', async () => {
   el.envDialog.close();
   try {
     await api(projectUrl(project, 'sessions/reload'), { method: 'POST' });
-    showToast(`Saved and reloaded ${project.name}`);
+    showToast(`Saved and Reloaded ${project.name}`);
   } catch (reloadErr) {
     showToast(`.env saved but reload failed: ${reloadErr.message}`, 'error');
   }
@@ -1102,17 +1102,20 @@ el.envReload.addEventListener('click', async () => {
 
 // ---- form dialogs ----
 
+// For one-word values from the API, such as a pull request's state.
+const titleWord = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
 function setDialogError(node, message) {
   node.textContent = message || '';
   node.hidden = !message;
 }
 
 function defaultLabel(setting, format) {
-  return `Default (${format(setting.value)}, from ${setting.from})`;
+  return `Default (${format(setting.value)}, From ${setting.from})`;
 }
 
-const effortText = (v) => v || '';
-const promptsText = (v) => (v ? 'off' : 'on');
+const effortText = (v) => titleWord(v || '');
+const promptsText = (v) => (v ? 'Off' : 'On');
 
 // ---- per-project settings ----
 
@@ -1122,8 +1125,8 @@ function openSettings(project) {
   settingsProject = project;
   const overrides = projectOverrides(project.key);
   const inherited = (field) => layeredSetting(field, project.root);
-  el.settingsTitle.textContent = projectTitle(project, 'settings');
-  el.settingsModel.placeholder = `Default: ${inherited('model').value || ''} (from ${inherited('model').from})`;
+  el.settingsTitle.textContent = projectTitle(project, 'Settings');
+  el.settingsModel.placeholder = `Default: ${inherited('model').value || ''} (From ${inherited('model').from})`;
   el.settingsModel.value = overrides.model || '';
   el.settingsRcName.value = overrides.remote_control_name || '';
   el.settingsKeep.checked = overrides.keep_running === true;
@@ -1179,14 +1182,14 @@ async function saveSettings(reload) {
   el.settingsDialog.close();
   render();
   if (!reload) {
-    showToast(`settings saved for ${project.name}`);
+    showToast(`Settings Saved for ${project.name}`);
     return;
   }
   try {
     await api(projectUrl(project, 'sessions/reload'), { method: 'POST' });
-    showToast(`saved and reloaded ${project.name}`);
+    showToast(`Saved and Reloaded ${project.name}`);
   } catch (err) {
-    showToast(`settings saved but reload failed: ${err.message}`, 'error');
+    showToast(`Settings saved but reload failed: ${err.message}`, 'error');
   }
 }
 
@@ -1205,14 +1208,14 @@ function openRootSettings(rootKey) {
   if (!root) return;
   settingsRoot = root;
   const fromEnv = (field) => ({ value: state.defaults[field], from: '.env' });
-  el.rootTitle.textContent = `${root.display_name} / root settings`;
+  el.rootTitle.textContent = `${root.display_name} / Root Settings`;
   el.rootName.value = root.display_name;
   el.rootName.placeholder = root.is_default ? 'Default' : root.key;
   el.rootKeyNote.textContent = root.is_default
     ? 'This is GIT_ROOT. Its sessions keep plain names.'
     : `Key "${root.key}" comes from .env and prefixes this root's session names.`;
   el.rootPath.textContent = root.path;
-  el.rootModel.placeholder = `Default: ${state.defaults.model || ''} (from .env)`;
+  el.rootModel.placeholder = `Default: ${state.defaults.model || ''} (From .env)`;
   el.rootModel.value = root.overrides.model || '';
   el.rootEffortDefault.textContent = defaultLabel(fromEnv('effort'), effortText);
   el.rootEffort.value = root.overrides.effort || '';
@@ -1260,7 +1263,7 @@ el.rootForm.addEventListener('submit', async (e) => {
   el.rootDialog.close();
   await refreshRoots();
   render();
-  showToast(`root settings saved for ${name || builtInName}`);
+  showToast(`Root Settings Saved for ${name || builtInName}`);
 });
 
 // ---- new repo and clone ----
@@ -1294,7 +1297,7 @@ el.newRepoForm.addEventListener('submit', async (e) => {
   try {
     await api('/api/projects', { method: 'POST', body: JSON.stringify({ name, root: el.newRepoRoot.value }) });
     el.newRepoDialog.close();
-    showToast(`created ${name}`);
+    showToast(`Created ${name}`);
     await refresh();
   } catch (err) {
     setDialogError(el.newRepoError, err.message);
@@ -1305,7 +1308,7 @@ el.newRepoForm.addEventListener('submit', async (e) => {
 el.btnCloneRepo.addEventListener('click', () => {
   el.cloneForm.reset();
   fillRootSelect(el.cloneRootField, el.cloneRoot);
-  el.cloneName.placeholder = 'from the URL';
+  el.cloneName.placeholder = 'From the URL';
   setDialogError(el.cloneError, '');
   el.cloneStart.disabled = false;
   el.cloneDialog.showModal();
@@ -1313,7 +1316,7 @@ el.btnCloneRepo.addEventListener('click', () => {
 
 el.cloneUrl.addEventListener('input', () => {
   const m = el.cloneUrl.value.trim().replace(/\.git$/, '').replace(/\/+$/, '').match(/[^/:]+$/);
-  el.cloneName.placeholder = m ? m[0] : 'from the URL';
+  el.cloneName.placeholder = m ? m[0] : 'From the URL';
 });
 
 el.cloneCancel.addEventListener('click', () => el.cloneDialog.close());
@@ -1329,7 +1332,7 @@ el.cloneForm.addEventListener('submit', async (e) => {
     const job = await api('/api/projects/clone', { method: 'POST', body: JSON.stringify(body) });
     cloneSeen.set(job.key, 'cloning');
     el.cloneDialog.close();
-    showToast(`cloning ${job.project_name}…`);
+    showToast(`Cloning ${job.project_name}…`);
     await refresh();
   } catch (err) {
     setDialogError(el.cloneError, err.message);
@@ -1345,7 +1348,7 @@ const ACTIVITY_FILTERS = [
   { key: 'agents', label: 'Agents' },
   { key: 'errors', label: 'Errors' },
 ];
-const KIND_LABEL = { prompt: 'you', reply: 'claude', tool: 'tool', agent: 'agent', error: 'error' };
+const KIND_LABEL = { prompt: 'You', reply: 'Claude', tool: 'Tool', agent: 'Agent', error: 'Error' };
 const MAX_HASH_PART = 200;
 
 function detailHash(project) {
@@ -1445,7 +1448,7 @@ function fmtClock(iso) {
 function ago(iso) {
   const d = duration(iso);
   if (!d) return '';
-  return d === 'under a minute' ? 'just now' : `${d} ago`;
+  return d === 'Under a Minute' ? 'Just Now' : `${d} Ago`;
 }
 
 function button(label, className, onClick) {
@@ -1474,7 +1477,7 @@ function renderDetail() {
   if (!d) return;
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fkey : null;
 
-  const back = elem('a', 'back-link', '← All projects');
+  const back = elem('a', 'back-link', '← All Projects');
   back.href = '#/projects';
   const nodes = [back];
 
@@ -1529,12 +1532,12 @@ function renderDetailHead(project, session, status, data) {
   h2.append(nameWithDot(project.name, status));
   titleRow.append(h2);
   if (status) titleRow.append(elem('span', `status-badge ${status}`, STATUS_LABEL[status]));
-  else titleRow.append(elem('span', 'status-badge', 'no session'));
+  else titleRow.append(elem('span', 'status-badge', 'No Session'));
   titleRow.append(...nameBadges(project));
   const wd = data.watchdog;
-  if (wd && wd.status === 'restarting') titleRow.append(elem('span', 'status-badge needs', 'restarting'));
+  if (wd && wd.status === 'restarting') titleRow.append(elem('span', 'status-badge needs', 'Restarting'));
   if (wd && wd.status === 'failed') {
-    const b = elem('span', 'badge failed', 'auto-restart gave up');
+    const b = elem('span', 'badge failed', 'Auto-Restart Gave Up');
     b.title = 'The session stopped several times in a few minutes. Start it to try again.';
     titleRow.append(b);
   }
@@ -1546,10 +1549,10 @@ function renderDetailHead(project, session, status, data) {
   if (session) meta.push(sessionMeta(session, status));
   const model = (conv && conv.model) || data.settings.model;
   if (model) meta.push(model);
-  if (data.settings.effort) meta.push(`effort ${data.settings.effort}`);
-  if (conv && conv.permission_mode) meta.push(conv.permission_mode === 'bypassPermissions' ? 'prompts off' : conv.permission_mode);
+  if (data.settings.effort) meta.push(`Effort ${titleWord(data.settings.effort)}`);
+  if (conv && conv.permission_mode) meta.push(conv.permission_mode === 'bypassPermissions' ? 'Prompts Off' : conv.permission_mode);
   if (data.files && data.files.branch) meta.push(data.files.branch);
-  if (session) meta.push(`session up ${duration(session.started_at) || '–'}`);
+  if (session) meta.push(`Session Up ${duration(session.started_at) || '–'}`);
   info.append(elem('p', 'row-meta', meta.filter(Boolean).join(' · ')));
   const actions = elem('div', 'detail-actions');
   if (session) {
@@ -1557,9 +1560,9 @@ function renderDetailHead(project, session, status, data) {
       const u = state.config.remote_control_url;
       if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener');
     }), 'open'));
-    if (state.config.ttyd_url) actions.append(focusKey(button('Attach terminal', null, openTerminal), 'attach'));
+    if (state.config.ttyd_url) actions.append(focusKey(button('Attach Terminal', null, openTerminal), 'attach'));
   } else {
-    const start = button('Start session', 'primary', () => startSession(project, start));
+    const start = button('Start Session', 'primary', () => startSession(project, start));
     start.disabled = project.session_conflict;
     actions.append(focusKey(start, 'start'));
   }
@@ -1568,7 +1571,7 @@ function renderDetailHead(project, session, status, data) {
     focusKey(button('Edit .env', null, () => openEnvEditor(project)), 'env'),
     focusKey(button('Rename', null, () => openRename(project)), 'rename'),
   );
-  if (session) actions.append(focusKey(button('Kill session', 'danger', () => killSession(session)), 'kill'));
+  if (session) actions.append(focusKey(button('Kill Session', 'danger', () => killSession(session)), 'kill'));
 
   head.append(titleRow, info, actions);
   return head;
@@ -1586,10 +1589,10 @@ function renderTiles(data) {
   const u = data.usage;
   if (u) {
     const input = u.input_tokens + u.cache_read_tokens + u.cache_creation_tokens;
-    const sub = `${fmtTokens(u.output_tokens)} out · ${fmtTokens(u.cache_read_tokens)} from cache${u.partial ? ' · recent part only' : ''}`;
-    tiles.append(tile('Tokens this conversation', `${fmtTokens(input)} in`, sub));
+    const sub = `${fmtTokens(u.output_tokens)} Out · ${fmtTokens(u.cache_read_tokens)} From Cache${u.partial ? ' · Recent Part Only' : ''}`;
+    tiles.append(tile('Tokens This Conversation', `${fmtTokens(input)} In`, sub));
   } else {
-    tiles.append(tile('Tokens this conversation', '–', 'No conversation yet'));
+    tiles.append(tile('Tokens This Conversation', '–', 'No Conversation Yet'));
   }
   const plan = data.session && data.session.activity && data.session.activity.plan;
   if (plan) {
@@ -1597,13 +1600,13 @@ function renderTiles(data) {
     if (plan.five_hour_pct !== null) parts.push(`5h ${plan.five_hour_pct}%`);
     if (plan.seven_day_pct !== null) parts.push(`7d ${plan.seven_day_pct}%`);
     const worst = Math.max(plan.five_hour_pct || 0, plan.seven_day_pct || 0);
-    tiles.append(tile('Plan usage', parts.join(' · '), 'From Claude\'s status line, account-wide', statLevel(worst)));
+    tiles.append(tile('Plan Usage', parts.join(' · '), 'From Claude\'s Status Line, Account-Wide', statLevel(worst)));
   }
   const proc = data.resources.process;
   tiles.append(proc
-    ? tile('CPU', `${proc.cpu_pct}%`, `${proc.processes} ${proc.processes === 1 ? 'process' : 'processes'} in the session`)
-    : tile('CPU', '–', data.session ? 'Unavailable' : 'No session'));
-  tiles.append(proc ? tile('Memory', fmtBytes(proc.rss_bytes), 'Resident, whole session') : tile('Memory', '–', data.session ? 'Unavailable' : 'No session'));
+    ? tile('CPU', `${proc.cpu_pct}%`, `${proc.processes} ${proc.processes === 1 ? 'Process' : 'Processes'} in the Session`)
+    : tile('CPU', '–', data.session ? 'Unavailable' : 'No Session'));
+  tiles.append(proc ? tile('Memory', fmtBytes(proc.rss_bytes), 'Resident, Whole Session') : tile('Memory', '–', data.session ? 'Unavailable' : 'No Session'));
   const disk = data.resources.disk;
   let diskSub = 'Measuring…';
   if (disk.measured_at) diskSub = `Measured ${ago(disk.measured_at)}`;
@@ -1622,7 +1625,7 @@ function activityMatches(e, filter) {
 function renderActivity(data, d) {
   const pills = elem('div', 'pill-group');
   pills.setAttribute('role', 'group');
-  pills.setAttribute('aria-label', 'Filter activity');
+  pills.setAttribute('aria-label', 'Filter Activity');
   for (const f of ACTIVITY_FILTERS) {
     const b = button(f.label, null, () => { d.filter = f.key; renderDetail(); });
     b.setAttribute('aria-pressed', String(d.filter === f.key));
@@ -1662,11 +1665,11 @@ function renderAgents(data, d) {
     const top = elem('span', 'agent-top');
     top.append(elem('span', 'chevron'), elem('strong', null, a.name));
     if (a.type && a.type !== a.name) top.append(elem('span', 'row-meta', a.type));
-    top.append(elem('span', `status-badge ${a.status === 'running' ? 'working' : ''}`, a.status));
+    top.append(elem('span', `status-badge ${a.status === 'running' ? 'working' : ''}`, titleWord(a.status)));
     toggle.append(top);
     if (a.description) toggle.append(elem('span', 'agent-desc', a.description));
-    const stats = [`${a.tool_calls} tool calls`, `${fmtTokens(a.tokens.input)} in / ${fmtTokens(a.tokens.output)} out`];
-    if (a.errors) stats.push(`${a.errors} errors`);
+    const stats = [`${a.tool_calls} Tool Calls`, `${fmtTokens(a.tokens.input)} In / ${fmtTokens(a.tokens.output)} Out`];
+    if (a.errors) stats.push(`${a.errors} ${a.errors === 1 ? 'Error' : 'Errors'}`);
     if (a.last_at) stats.push(ago(a.last_at));
     toggle.append(elem('span', 'row-meta', stats.join(' · ')));
     li.append(focusKey(toggle, `agent:${a.id}`));
@@ -1688,13 +1691,13 @@ function renderAgents(data, d) {
 
 function renderFiles(data) {
   const f = data.files;
-  if (!f) return panel('Files changed', elem('p', 'empty', 'Git status unavailable.'));
-  if (!f.total) return panel('Files changed', elem('p', 'empty', `Working tree clean${f.branch ? ` on ${f.branch}` : ''}.`));
+  if (!f) return panel('Files Changed', elem('p', 'empty', 'Git status unavailable.'));
+  if (!f.total) return panel('Files Changed', elem('p', 'empty', `Working tree clean${f.branch ? ` on ${f.branch}` : ''}.`));
   const list = elem('ul', 'file-list');
   for (const file of f.files) {
     const li = elem('li', 'file-row');
     const code = elem('span', 'file-status', file.status);
-    code.title = file.status === '??' ? 'untracked' : `git status ${file.status}`;
+    code.title = file.status === '??' ? 'Untracked' : `git status ${file.status}`;
     li.append(code, elem('span', 'file-path', file.path));
     if (file.added !== null || file.removed !== null) {
       const n = elem('span', 'file-stat');
@@ -1703,8 +1706,8 @@ function renderFiles(data) {
     }
     list.append(li);
   }
-  const more = f.total > f.files.length ? elem('p', 'empty', `and ${f.total - f.files.length} more`) : null;
-  return panel(`Files changed (${f.total})`, list, more);
+  const more = f.total > f.files.length ? elem('p', 'empty', `And ${f.total - f.files.length} More`) : null;
+  return panel(`Files Changed (${f.total})`, list, more);
 }
 
 function renderConversations(data) {
@@ -1712,10 +1715,10 @@ function renderConversations(data) {
   const list = elem('ul', 'conv-list');
   for (const c of data.conversations) {
     const li = elem('li', `conv-row${c.current ? ' current' : ''}`);
-    li.append(elem('span', 'conv-title', c.title || 'Untitled conversation'));
+    li.append(elem('span', 'conv-title', c.title || 'Untitled Conversation'));
     const meta = [ago(c.last_at), fmtBytes(c.size_bytes)];
     li.append(elem('span', 'row-meta', meta.filter(Boolean).join(' · ')));
-    if (c.current) li.append(elem('span', 'badge boot', 'resumes with --continue'));
+    if (c.current) li.append(elem('span', 'badge boot', 'Resumes With --continue'));
     list.append(li);
   }
   return panel('Conversations', list);
@@ -1725,12 +1728,12 @@ function renderConversations(data) {
 // ---- scheduled prompts ----
 
 const RUN_LABEL = {
-  sent: 'sent',
-  skipped_busy: 'skipped: session busy',
-  queued: 'waiting for the session to be free',
-  skipped_no_session: 'skipped: no session',
-  skipped_not_ready: 'skipped: claude not ready',
-  failed: 'failed',
+  sent: 'Sent',
+  skipped_busy: 'Skipped: Session Busy',
+  queued: 'Waiting for the Session to Be Free',
+  skipped_no_session: 'Skipped: No Session',
+  skipped_not_ready: 'Skipped: Claude Not Ready',
+  failed: 'Failed',
 };
 
 function scheduleUrl(project, suffix = '') {
@@ -1771,33 +1774,33 @@ function renderPullRequests(data) {
     top.append(a);
     const st = pr.status;
     if (st) {
-      top.append(elem('span', `status-badge ${PR_STATE_CLASS[st.state] || ''}`, st.state));
+      top.append(elem('span', `status-badge ${PR_STATE_CLASS[st.state] || ''}`, titleWord(st.state)));
       const c = st.checks;
       const parts = [];
-      if (c.failed) parts.push(`${c.failed} failing`);
-      if (c.pending) parts.push(`${c.pending} running`);
-      if (c.passed) parts.push(`${c.passed} passed`);
-      top.append(elem('span', `row-meta${c.failed ? ' danger-text' : ''}`, parts.length ? `checks: ${parts.join(', ')}` : 'no checks'));
+      if (c.failed) parts.push(`${c.failed} Failing`);
+      if (c.pending) parts.push(`${c.pending} Running`);
+      if (c.passed) parts.push(`${c.passed} Passed`);
+      top.append(elem('span', `row-meta${c.failed ? ' danger-text' : ''}`, parts.length ? `Checks: ${parts.join(', ')}` : 'No Checks'));
       li.append(top);
       if (st.title) li.append(elem('p', 'pr-title', st.title));
     } else {
-      let note = 'checking…';
-      if (pr.error === 'GH_MISSING') note = 'install and log in to the GitHub CLI (gh) on the ccfleet host to see status';
-      else if (pr.error === 'GH_FAILED') note = 'status unavailable (gh failed)';
+      let note = 'Checking…';
+      if (pr.error === 'GH_MISSING') note = 'Install and log in to the GitHub CLI (gh) on the ccfleet host to see status';
+      else if (pr.error === 'GH_FAILED') note = 'Status Unavailable (gh Failed)';
       else if (pr.error === 'NOT_GITHUB') note = '';
       if (note) top.append(elem('span', 'row-meta', note));
       li.append(top);
     }
     list.append(li);
   }
-  return panel('Pull requests', list);
+  return panel('Pull Requests', list);
 }
 
 function renderSchedules(data) {
   const project = data.project;
   const add = focusKey(button('Add', 'small', () => openScheduleDialog(project, null)), 'schedule:add');
   const head = elem('div', 'panel-head');
-  head.append(elem('h3', null, `Scheduled prompts${data.schedules.length ? ` (${data.schedules.length})` : ''}`), add);
+  head.append(elem('h3', null, `Scheduled Prompts${data.schedules.length ? ` (${data.schedules.length})` : ''}`), add);
   const sec = elem('section', 'detail-panel');
   sec.append(head);
   if (!data.schedules.length) {
@@ -1809,18 +1812,18 @@ function renderSchedules(data) {
     const li = elem('li', `schedule-row${s.enabled ? '' : ' paused'}`);
     const top = elem('div', 'schedule-top');
     top.append(elem('code', null, s.cron));
-    top.append(elem('span', 'row-meta', s.enabled ? `next ${fmtClock(s.next_run_at)}` : 'paused'));
-    if (s.start_if_stopped) top.append(elem('span', 'badge boot', 'starts session'));
-    if (s.wait_minutes) top.append(elem('span', 'badge', `waits ${s.wait_minutes} min`));
+    top.append(elem('span', 'row-meta', s.enabled ? `Next ${fmtClock(s.next_run_at)}` : 'Paused'));
+    if (s.start_if_stopped) top.append(elem('span', 'badge boot', 'Starts Session'));
+    if (s.wait_minutes) top.append(elem('span', 'badge', `Waits ${s.wait_minutes} Min`));
     li.append(top, elem('p', 'schedule-prompt', s.prompt));
     if (s.last_run) {
       const failed = s.last_run.result === 'failed';
-      const text = `last run ${fmtClock(s.last_run.at)}: ${RUN_LABEL[s.last_run.result] || s.last_run.result}${s.last_run.error_code ? ` (${s.last_run.error_code})` : ''}`;
+      const text = `Last Run ${fmtClock(s.last_run.at)}: ${RUN_LABEL[s.last_run.result] || s.last_run.result}${s.last_run.error_code ? ` (${s.last_run.error_code})` : ''}`;
       li.append(elem('p', `row-meta${failed ? ' danger-text' : ''}`, text));
     }
     const actions = elem('div', 'schedule-actions');
     actions.append(
-      focusKey(button('Run now', 'small', (e) => runSchedule(project, s, e.currentTarget)), `schedule:run:${s.id}`),
+      focusKey(button('Run Now', 'small', (e) => runSchedule(project, s, e.currentTarget)), `schedule:run:${s.id}`),
       focusKey(button('Edit', 'small', () => openScheduleDialog(project, s)), `schedule:edit:${s.id}`),
       focusKey(button(s.enabled ? 'Pause' : 'Resume', 'small', () => saveSchedulePatch(project, s, { enabled: !s.enabled })), `schedule:toggle:${s.id}`),
       focusKey(button('Delete', 'small danger-outline', () => deleteSchedule(project, s)), `schedule:delete:${s.id}`),
@@ -1836,7 +1839,7 @@ let scheduleTarget = null;
 
 function openScheduleDialog(project, s) {
   scheduleTarget = { project, id: s ? s.id : null };
-  el.scheduleTitle.textContent = projectTitle(project, s ? 'Edit scheduled prompt' : 'New scheduled prompt');
+  el.scheduleTitle.textContent = projectTitle(project, s ? 'Edit Scheduled Prompt' : 'New Scheduled Prompt');
   el.scheduleCron.value = s ? s.cron : '';
   el.schedulePrompt.value = s ? s.prompt : '';
   el.scheduleStart.checked = s ? s.start_if_stopped : false;
@@ -1864,7 +1867,7 @@ el.scheduleForm.addEventListener('submit', async (e) => {
   try {
     await api(scheduleUrl(project, id ? `/${encodeURIComponent(id)}` : ''), { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
     el.scheduleDialog.close();
-    showToast(id ? 'scheduled prompt saved' : 'scheduled prompt added');
+    showToast(id ? 'Scheduled Prompt Saved' : 'Scheduled Prompt Added');
     await refreshDetail();
   } catch (err) {
     setDialogError(el.scheduleError, err.message);
@@ -1886,7 +1889,7 @@ async function runSchedule(project, s, btn) {
   btn.textContent = 'Running…';
   try {
     const r = await api(scheduleUrl(project, `/${encodeURIComponent(s.id)}/run`), { method: 'POST', body: '{}' });
-    showToast(`run: ${RUN_LABEL[r.result] || r.result}`, r.result === 'failed' ? 'error' : undefined);
+    showToast(`Run: ${RUN_LABEL[r.result] || r.result}`, r.result === 'failed' ? 'error' : undefined);
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1902,7 +1905,7 @@ function deleteSchedule(project, s) {
     if (el.confirm.returnValue !== 'confirm') return;
     try {
       await api(scheduleUrl(project, `/${encodeURIComponent(s.id)}`), { method: 'DELETE' });
-      showToast('scheduled prompt deleted');
+      showToast('Scheduled Prompt Deleted');
       await refreshDetail();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1918,7 +1921,7 @@ let renameStopsSession = false;
 
 function openRename(project) {
   renameProjectTarget = project;
-  el.renameTitle.textContent = projectTitle(project, 'rename');
+  el.renameTitle.textContent = projectTitle(project, 'Rename');
   el.renameName.value = project.name;
   el.renameClaude.checked = true;
   renameStopsSession = state.sessions.some((s) => s.key === project.key);
@@ -1946,7 +1949,7 @@ el.renameForm.addEventListener('submit', async (e) => {
     const notes = [];
     if (!r.ccfleet_state_moved) notes.push('Some ccfleet settings did not move; check the log.');
     if (r.session_stopped && !r.session_restarted) notes.push('The session did not start again; start it by hand.');
-    showToast([`renamed to ${r.project_name}.`, ...notes].join(' '), notes.length ? 'error' : undefined);
+    showToast([`Renamed to ${r.project_name}.`, ...notes].join(' '), notes.length ? 'error' : undefined);
     if (state.detail && state.detail.name === project.name && state.detail.root === project.root) {
       window.location.hash = detailHash({ name: r.project_name, root: r.root });
     }
@@ -1969,7 +1972,7 @@ el.refresh.addEventListener('click', async () => {
 });
 
 el.btnReload.addEventListener('click', () =>
-  systemAction('/api/system/reload', el.btnReload, 'Config reloaded', {
+  systemAction('/api/system/reload', el.btnReload, 'Config Reloaded', {
     after: async () => { await loadConfig(); await refreshRoots(); await refresh(); },
   }),
 );
@@ -1986,7 +1989,7 @@ el.btnRestartCcfleet.addEventListener('click', () => {
 });
 
 el.btnRestartTtyd.addEventListener('click', () =>
-  systemAction('/api/system/ttyd/restart', el.btnRestartTtyd, 'ttyd restarting'),
+  systemAction('/api/system/ttyd/restart', el.btnRestartTtyd, 'ttyd Restarting'),
 );
 
 el.projectSearch.addEventListener('input', () => {

@@ -16,12 +16,12 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     'turn_started', 'needs_input', 'input_received', 'turn_finished', 'session_created', 'session_killed',
     'session_restarted', 'session_reloaded', 'session_ended', 'schedule_run', 'project_renamed',
   ];
-  const CHECK_NAMES = { claude: 'Claude Code', claude_auth: 'Claude sign-in', git_root: 'Project folders', tmux: 'tmux' };
+  const CHECK_NAMES = { claude: 'Claude Code', claude_auth: 'Claude Sign-In', git_root: 'Project Folders', tmux: 'tmux' };
   const AWARDS = {
-    longest_turn: ['Longest turn', (v) => span(v)],
-    most_turns: ['Most turns finished', String],
-    most_subagents: ['Most subagents at once', String],
-    longest_wait: ['Longest red light', (v) => span(v)],
+    longest_turn: ['Longest Turn', (v) => span(v)],
+    most_turns: ['Most Turns Finished', String],
+    most_subagents: ['Most Subagents at Once', String],
+    longest_wait: ['Longest Red Light', (v) => span(v)],
   };
 
   const dash = document.getElementById('dashboard-view');
@@ -39,7 +39,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   function span(ms) {
     const m = Math.round(ms / 60000);
-    if (m < 1) return 'under a minute';
+    if (m < 1) return 'Under a Minute';
     return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
   }
 
@@ -91,7 +91,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       return waited ? `for ${waited}` : '';
     }
     if (light.pull_request) return `PR #${light.pull_request.number}`;
-    if (light.color === 'green' && light.subagents) return plural(light.subagents, 'subagent', 'subagents');
+    if (light.color === 'green' && light.subagents) return plural(light.subagents, 'Subagent', 'Subagents');
     return '';
   }
 
@@ -115,7 +115,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     const box = elem('div', 'row-buttons');
     if (light.color === 'red') box.append(key(button('Answer in Claude', 'primary', openClaude), `answer:${light.key}`));
     if (light.pull_request && /^https:\/\//.test(light.pull_request.url)) box.append(key(prLink(light, 'button-link'), `pr:${light.key}`));
-    const page = elem('a', 'button-link', 'Project page');
+    const page = elem('a', 'button-link', 'Project Page');
     page.href = detailHash(projectOf(light));
     box.append(key(page, `page:${light.key}`));
     return box;
@@ -140,7 +140,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
   function headline() {
     const { red, yellow } = data.lights.counts;
     const box = elem('div', 'dash-headline');
-    const title = !data.lights.lights.length ? 'No sessions running' : red ? plural(red, 'red light', 'red lights') : 'No red lights';
+    const title = !data.lights.lights.length ? 'No Sessions Running' : red ? plural(red, 'Red Light', 'Red Lights') : 'No Red Lights';
     const names = data.lights.lights.filter((l) => l.color === 'red').map((l) => l.name);
     const parts = [];
     if (names.length === 1) parts.push(`${names[0]} is stopped until you answer.`);
@@ -150,7 +150,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     else parts.push('Start one from the Projects page.');
     const words = elem('div', 'dash-words');
     words.append(elem('h1', 'dash-h1', title), elem('p', 'dash-lede', parts.join(' ')));
-    const link = elem('a', 'text-link', 'Open the light board');
+    const link = elem('a', 'text-link', 'Open the Light Board');
     link.href = '#/lights';
     box.append(words, link);
     return box;
@@ -172,7 +172,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   function needsYou() {
     const sec = elem('section', 'dash-section');
-    sec.append(heading('h2', 'Needs you, reds first'));
+    sec.append(heading('h2', 'Needs You, Reds First'));
     const waiting = data.lights.lights
       .filter((l) => l.color === 'red' || l.color === 'yellow')
       .sort((a, b) => (a.color === b.color ? String(a.since).localeCompare(String(b.since)) : a.color === 'red' ? -1 : 1));
@@ -189,7 +189,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       const age = duration(light.since);
       if (age) top.append(elem('span', 'muted', age));
       words.append(top);
-      const text = light.detail || (light.pull_request ? `Pull request #${light.pull_request.number}` : '');
+      const text = light.detail || (light.pull_request ? `Pull Request #${light.pull_request.number}` : '');
       if (text) words.append(elem('p', 'need-text', text));
       li.append(words, actions(light));
       list.append(li);
@@ -200,28 +200,28 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   function changeText(e) {
     const failed = e.type === 'turn_finished' && !['completed', 'background_running', 'interrupted', null].includes(e.reason);
-    if (failed) return e.reason === 'rate_limit' ? 'stopped at a usage limit' : 'stopped on an error';
+    if (failed) return e.reason === 'rate_limit' ? 'Stopped at a Usage Limit' : 'Stopped on an Error';
     switch (e.type) {
-      case 'turn_started': return 'started working';
-      case 'needs_input': return 'stopped and needs you';
-      case 'input_received': return 'got its answer and went on';
-      case 'turn_finished': return e.reason === 'interrupted' ? 'was interrupted' : 'finished a turn';
-      case 'session_created': return 'session started';
-      case 'session_killed': return 'session stopped';
-      case 'session_ended': return 'conversation ended';
-      case 'session_restarted': return 'was restarted by ccfleet';
-      case 'session_reloaded': return 'was reloaded';
+      case 'turn_started': return 'Started Working';
+      case 'needs_input': return 'Stopped and Needs You';
+      case 'input_received': return 'Got Its Answer and Went On';
+      case 'turn_finished': return e.reason === 'interrupted' ? 'Was Interrupted' : 'Finished a Turn';
+      case 'session_created': return 'Session Started';
+      case 'session_killed': return 'Session Stopped';
+      case 'session_ended': return 'Conversation Ended';
+      case 'session_restarted': return 'Was Restarted by ccfleet';
+      case 'session_reloaded': return 'Was Reloaded';
       case 'schedule_run':
-        if (e.reason === 'sent') return 'got a scheduled prompt';
-        return e.reason === 'failed' ? 'scheduled prompt failed' : 'scheduled prompt was skipped';
-      case 'project_renamed': return `was renamed from ${projectFromKey(e.previous_project || '').name}`;
+        if (e.reason === 'sent') return 'Got a Scheduled Prompt';
+        return e.reason === 'failed' ? 'Scheduled Prompt Failed' : 'Scheduled Prompt Was Skipped';
+      case 'project_renamed': return `Was Renamed From ${projectFromKey(e.previous_project || '').name}`;
       default: return e.type.replaceAll('_', ' ');
     }
   }
 
   function changes() {
     const sec = elem('section', 'dash-section');
-    sec.append(heading('h2', 'Recent changes'), changeList());
+    sec.append(heading('h2', 'Recent Changes'), changeList());
     return sec;
   }
 
@@ -260,9 +260,9 @@ window.ccfleetDashboard = function createDashboard(helpers) {
   function timeline() {
     const sec = elem('section', 'dash-section');
     const head = elem('div', 'dash-row');
-    head.append(heading('h2', 'Today, by session'));
+    head.append(heading('h2', 'Today, by Session'));
     const legend = elem('div', 'legend');
-    for (const [state, text] of [['working', 'Working'], ['waiting', 'Waiting for you'], ['quiet', 'Idle']]) {
+    for (const [state, text] of [['working', 'Working'], ['waiting', 'Waiting for You'], ['quiet', 'Idle']]) {
       const item = elem('span');
       item.append(elem('i', `swatch ${state}`), document.createTextNode(text));
       legend.append(item);
@@ -299,7 +299,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       const said = [];
       for (const s of p.segments) {
         const bar = elem('span', `tl-seg ${s.state}`);
-        const words = `${s.state === 'waiting' ? 'waiting' : 'working'} ${fmtClock(s.from)} to ${fmtClock(s.to)}`;
+        const words = `${s.state === 'waiting' ? 'Waiting' : 'Working'} ${fmtClock(s.from)} to ${fmtClock(s.to)}`;
         bar.style.left = pct(Date.parse(s.from));
         bar.style.width = `${((Date.parse(s.to) - Date.parse(s.from)) / (end - start)) * 100}%`;
         bar.title = words;
@@ -308,7 +308,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       }
       track.setAttribute('role', 'img');
       track.setAttribute('aria-label', `${p.project}: ${said.join('; ')}`);
-      row.append(projectLink(p.project, 'mono tl-name'), track, elem('span', 'muted tl-total', `${span(p.working_ms)} working`));
+      row.append(projectLink(p.project, 'mono tl-name'), track, elem('span', 'muted tl-total', `${span(p.working_ms)} Working`));
       inner.append(row);
     }
     panel.append(inner);
@@ -337,24 +337,24 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     const rows = [];
     if (data.health) {
       const bad = Object.entries(data.health.checks).filter(([, c]) => c.status !== 'ok').map(([n]) => CHECK_NAMES[n] || n);
-      rows.push(['Checks', bad.length ? `Look at: ${bad.join(', ')}` : 'All pass', bad.length ? 'bad' : null]);
+      rows.push(['Checks', bad.length ? `Look At: ${bad.join(', ')}` : 'All Pass', bad.length ? 'bad' : null]);
     }
     if (data.resources) {
       const { disk, mem } = data.resources;
-      rows.push(['Disk', `${fmtBytes(disk.total - disk.used)} free`, disk.pct >= 90 ? 'bad' : null]);
-      rows.push(['Memory', `${mem.pct}% used`]);
+      rows.push(['Disk', `${fmtBytes(disk.total - disk.used)} Free`, disk.pct >= 90 ? 'bad' : null]);
+      rows.push(['Memory', `${mem.pct}% Used`]);
     }
     const { ran, failed, skipped } = data.day.schedules;
     if (ran + failed + skipped) {
-      rows.push(['Scheduled prompts', [`${ran} sent`, skipped && `${skipped} skipped`, failed && `${failed} failed`].filter(Boolean).join(', '), failed ? 'bad' : null]);
+      rows.push(['Scheduled Prompts', [`${ran} Sent`, skipped && `${skipped} Skipped`, failed && `${failed} Failed`].filter(Boolean).join(', '), failed ? 'bad' : null]);
     }
-    rows.push(['ccfleet running since', fmtClock(data.day.ccfleet_started_at)]);
+    rows.push(['ccfleet Running Since', fmtClock(data.day.ccfleet_started_at)]);
     return rows;
   }
 
   function tokensCard() {
     const sec = elem('section', 'dash-panel dash-card');
-    sec.append(heading('h2', 'Output tokens today'));
+    sec.append(heading('h2', 'Output Tokens Today'));
     const top = data.day.tokens.slice(0, 5);
     if (!top.length) sec.append(elem('p', 'muted', 'None yet.'));
     const list = elem('ul', 'token-list');
@@ -362,7 +362,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       const li = elem('li');
       const bar = elem('span', 'token-bar');
       bar.style.width = `${(t.output_tokens / top[0].output_tokens) * 100}%`;
-      li.append(projectLink(t.project, 'mono'), elem('span', null, `${t.partial ? 'at least ' : ''}${fmtTokens(t.output_tokens)}`), bar);
+      li.append(projectLink(t.project, 'mono'), elem('span', null, `${t.partial ? 'At Least ' : ''}${fmtTokens(t.output_tokens)}`), bar);
       list.append(li);
     }
     sec.append(list);
@@ -385,9 +385,9 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     if (data.day) {
       const cards = elem('div', 'dash-cards');
       cards.append(
-        card('Machine health', healthRows()),
+        card('Machine Health', healthRows()),
         tokensCard(),
-        card('Today’s awards', data.day.awards.map((a) => [AWARDS[a.id][0], `${projectFromKey(a.project).name}, ${AWARDS[a.id][1](a.value)}`])),
+        card('Today’s Awards', data.day.awards.map((a) => [AWARDS[a.id][0], `${projectFromKey(a.project).name}, ${AWARDS[a.id][1](a.value)}`])),
       );
       nodes.push(timeline(), cards);
     }
@@ -399,9 +399,9 @@ window.ccfleetDashboard = function createDashboard(helpers) {
   function boardBar() {
     const bar = elem('div', 'board-bar');
     const { red, yellow, green, off } = data.lights.counts;
-    const tally = elem('p', 'board-tally', `${red} red, ${yellow} yellow, ${green} green, ${off} idle`);
+    const tally = elem('p', 'board-tally', `${red} Red, ${yellow} Yellow, ${green} Green, ${off} Idle`);
     tally.setAttribute('role', 'status');
-    bar.append(elem('h1', 'dash-h2', 'Light board'), tally, key(button(wall ? 'Leave wall mode' : 'Wall mode', '', () => setWall(!wall)), 'wall'));
+    bar.append(elem('h1', 'dash-h2', 'Light Board'), tally, key(button(wall ? 'Leave Wall Mode' : 'Wall Mode', '', () => setWall(!wall)), 'wall'));
     return bar;
   }
 
@@ -432,7 +432,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     cols.append(grid);
     if (!wall) {
       const side = elem('aside', 'board-side');
-      side.setAttribute('aria-label', 'Selected session and recent changes');
+      side.setAttribute('aria-label', 'Selected Session and Recent Changes');
       const about = elem('section');
       about.append(elem('h2', 'mono board-name', current.name), elem('p', `light-label ${current.color}`, describe(current)));
       if (current.detail) about.append(elem('p', null, current.detail));
@@ -440,7 +440,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       if (current.color !== 'red' && age) about.append(elem('p', 'muted', `For ${age}`));
       about.append(actions(current));
       const recent = elem('section');
-      recent.append(heading('h2', 'Recent changes'), changeList());
+      recent.append(heading('h2', 'Recent Changes'), changeList());
       side.append(about, recent, elem('p', 'muted board-key', 'Red: stopped until you answer. Yellow: worth a look, nothing is blocked. Green: working. Dark: idle.'));
       cols.append(side);
     }

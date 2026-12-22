@@ -70,7 +70,7 @@ body[data-view="dashboard"] main, body[data-view="board"] main { max-width: 1400
 .dashboard[hidden], .board[hidden] { display: none; }
 .dashboard section + section { margin-top: 0; }
 .dash-h1 { margin: 0; font-size: clamp(27px, 4vw, 38px); line-height: 1.15; letter-spacing: -0.02em; }
-.dash-h2 { margin: 0; font-size: 19px; font-weight: 700; color: var(--fg); text-transform: none; letter-spacing: 0; }
+.dash-h2 { margin: 0; font-size: 19px; font-weight: 700; color: var(--fg); letter-spacing: 0; }
 .dash-lede { margin: 6px 0 0; font-size: 17px; color: var(--muted); overflow-wrap: anywhere; }
 .dash-headline, .dash-row { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-end; justify-content: space-between; }
 .dash-words { flex: 1 1 320px; min-width: 0; }
@@ -165,7 +165,7 @@ body[data-view="board"] main { max-width: none; padding: 0; }
 .board-side section { display: flex; flex-direction: column; gap: 10px; }
 .board-side section + section { margin: 0; border-top: 1px solid #333b45; padding-top: 20px; }
 .board-side p { margin: 0; overflow-wrap: anywhere; }
-.board-name { margin: 0; font-size: 20px; text-transform: none; letter-spacing: 0; color: inherit; overflow-wrap: anywhere; }
+.board-name { margin: 0; font-size: 20px; letter-spacing: 0; color: inherit; overflow-wrap: anywhere; }
 .board-side .change-list { border: 0; background: none; padding: 0; }
 .board .empty { padding: 24px; }
 body.wall .topbar, body.wall footer { display: none; }

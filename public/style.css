@@ -112,7 +112,6 @@ section + section { margin-top: 24px; }
 
 h2 {
   font-size: 14px;
-  text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--muted);
   margin: 0 0 8px 0;
@@ -145,14 +144,13 @@ h2 {
   border-radius: 999px;
   font-size: 12px;
   color: #fff;
-  text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
-.badge.failed { background: var(--danger); text-transform: none; }
+.badge.failed { background: var(--danger); }
 /* Fixed colors: white text on the dark-mode accent would miss WCAG AA. */
-.badge.cloning { background: #1f6feb; text-transform: none; }
-.badge.prompts-off { background: transparent; color: var(--danger-text); border: 1px solid var(--danger); text-transform: none; }
+.badge.cloning { background: #1f6feb; }
+.badge.prompts-off { background: transparent; color: var(--danger-text); border: 1px solid var(--danger); }
 
 .section-head {
   display: flex;
@@ -680,7 +678,7 @@ button.small {
   position: relative;
 }
 
-.badge.boot { background: transparent; color: var(--accent); border: 1px solid var(--accent); text-transform: none; }
+.badge.boot { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 
 .menu-wrap { position: relative; }
 
@@ -811,7 +809,6 @@ main:has(> .detail-view:not([hidden])) { max-width: 1100px; }
 .detail-title h2 {
   margin: 0;
   font-size: 22px;
-  text-transform: none;
   letter-spacing: 0;
   color: var(--fg);
   min-width: 0;
@@ -847,7 +844,7 @@ main:has(> .detail-view:not([hidden])) { max-width: 1100px; }
 
 .tile.warn { border-left-color: var(--warn); }
 .tile.crit { border-left-color: var(--danger); }
-.tile-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.tile-label { font-size: 12px; color: var(--muted); }
 .tile-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 2px 0; }
 .tile-sub { font-size: 12px; color: var(--muted); }
 
@@ -873,7 +870,6 @@ section.detail-panel + section.detail-panel { margin-top: 0; }
 .detail-panel h3 {
   margin: 0 0 10px;
   font-size: 13px;
-  text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--muted);
 }
@@ -1023,7 +1019,6 @@ button.danger-outline { color: var(--danger-text); border-color: var(--danger-te
   display: flex;
   align-items: center;
   font-size: 13px;
-  text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--muted);
   font-weight: 600;

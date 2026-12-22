@@ -12,14 +12,14 @@
   <body>
     <header class="topbar">
       <img src="/logo.svg" alt="ccfleet" class="header-logo">
-      <div id="sys-stats" class="sys-stats" aria-label="system resources">
-        <span id="stat-cpu" class="stat" title="CPU load average"></span>
-        <span id="stat-mem" class="stat" title="Memory usage"></span>
-        <span id="stat-disk" class="stat" title="Disk usage"></span>
+      <div id="sys-stats" class="sys-stats" aria-label="System Resources">
+        <span id="stat-cpu" class="stat" title="CPU Load Average"></span>
+        <span id="stat-mem" class="stat" title="Memory Usage"></span>
+        <span id="stat-disk" class="stat" title="Disk Usage"></span>
       </div>
       <nav class="main-nav" aria-label="Main">
         <a id="nav-dashboard" href="#/">Dashboard</a>
-        <a id="nav-lights" href="#/lights">Light board</a>
+        <a id="nav-lights" href="#/lights">Light Board</a>
         <a id="nav-projects" href="#/projects">Projects</a>
       </nav>
       <div class="meta">
@@ -29,7 +29,7 @@
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
-        <button id="refresh" type="button" aria-label="refresh">refresh</button>
+        <button id="refresh" type="button" aria-label="Refresh">Refresh</button>
       </div>
     </header>
 
@@ -38,12 +38,12 @@
       <div id="dashboard-view" class="dashboard" hidden></div>
       <div id="board-view" class="board" hidden></div>
       <div id="list-view" hidden>
-        <div id="root-switcher" class="root-switcher" role="group" aria-label="Show projects from" hidden></div>
+        <div id="root-switcher" class="root-switcher" role="group" aria-label="Show Projects From" hidden></div>
 
         <section aria-labelledby="active-heading">
           <div class="section-head">
-            <h2 id="active-heading">Active sessions</h2>
-            <div id="status-filter" class="pill-group" role="group" aria-label="Filter by status" hidden></div>
+            <h2 id="active-heading">Active Sessions</h2>
+            <div id="status-filter" class="pill-group" role="group" aria-label="Filter by Status" hidden></div>
           </div>
           <p id="needs-banner" class="needs-banner" role="status" hidden></p>
           <div id="active-sessions"></div>
@@ -52,22 +52,22 @@
 
         <section id="peers-section" aria-labelledby="peers-heading" hidden>
           <div class="section-head">
-            <h2 id="peers-heading">Other machines</h2>
+            <h2 id="peers-heading">Other Machines</h2>
           </div>
           <div id="peers"></div>
         </section>
 
         <section aria-labelledby="start-heading">
           <div class="section-head">
-            <h2 id="start-heading">Start a session</h2>
+            <h2 id="start-heading">Start a Session</h2>
             <div class="section-actions">
-              <button id="btn-new-repo" type="button">New repo</button>
-              <button id="btn-clone-repo" type="button">Clone repo</button>
+              <button id="btn-new-repo" type="button">New Repo</button>
+              <button id="btn-clone-repo" type="button">Clone Repo</button>
             </div>
           </div>
           <label class="search" for="project-search">
-            <span class="visually-hidden">Find a project</span>
-            <input id="project-search" type="search" maxlength="100" placeholder="Find a project to start…" autocomplete="off" spellcheck="false" />
+            <span class="visually-hidden">Find a Project</span>
+            <input id="project-search" type="search" maxlength="100" placeholder="Find a Project to Start…" autocomplete="off" spellcheck="false" />
           </label>
           <div id="start-projects"></div>
           <p id="start-empty" class="empty" hidden></p>
@@ -79,7 +79,7 @@
             <div class="system-row">
               <span>ccfleet</span>
               <div class="card-actions">
-                <button id="btn-reload" type="button">Reload config</button>
+                <button id="btn-reload" type="button">Reload Config</button>
                 <button id="btn-restart-ccfleet" type="button" class="danger">Restart</button>
               </div>
             </div>
@@ -102,7 +102,7 @@
       <textarea id="env-content" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
       <menu>
         <button id="env-cancel" type="button">Cancel</button>
-        <button id="env-reload" type="button" class="primary" hidden>Save &amp; reload</button>
+        <button id="env-reload" type="button" class="primary" hidden>Save &amp; Reload</button>
         <button id="env-save" type="button">Save</button>
       </menu>
     </dialog>
@@ -112,7 +112,7 @@
         <h3 id="schedule-dialog-title" class="env-dialog-title"></h3>
         <p class="env-note">ccfleet types the prompt into the session when it comes due. A run is skipped if claude is working, waiting for you, or you have typed something you haven't sent.</p>
         <label class="field">
-          <span>Schedule (cron)</span>
+          <span>Schedule (Cron)</span>
           <input id="schedule-cron" type="text" maxlength="100" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0 9 * * 1-5" />
           <small>minute hour day month weekday, in this server's time zone. <code>0 9 * * 1-5</code> is 9:00 on weekdays; <code>*/30 * * * *</code> is every 30 minutes.</small>
         </label>
@@ -122,11 +122,11 @@
           <small>Sent as one line; line breaks become spaces.</small>
         </label>
         <label class="field">
-          <span>If the session is busy, wait up to (minutes)</span>
+          <span>If the Session Is Busy, Wait up to (Minutes)</span>
           <input id="schedule-wait" type="number" min="0" max="120" step="1" value="0" inputmode="numeric" />
           <small>0 skips the run. Otherwise ccfleet checks every 30 seconds and sends when the session is free.</small>
         </label>
-        <label class="check-field"><input id="schedule-start" type="checkbox" /> Start the session first if it isn't running</label>
+        <label class="check-field"><input id="schedule-start" type="checkbox" /> Start the Session First if It Isn't Running</label>
         <label class="check-field"><input id="schedule-enabled" type="checkbox" checked /> Enabled</label>
         <p id="schedule-error" class="dialog-error" role="alert" hidden></p>
         <menu>
@@ -141,11 +141,11 @@
         <h3 id="rename-dialog-title" class="env-dialog-title"></h3>
         <p class="env-note">Renames the folder and moves Claude's history for it, so <code>--continue</code> still opens the last conversation. Start at boot, settings and scheduled prompts move too. ccfleet backs up what it changes in its state folder.</p>
         <label class="field">
-          <span>New name</span>
+          <span>New Name</span>
           <input id="rename-name" type="text" maxlength="64" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
           <small>Letters, digits, dot, underscore and dash.</small>
         </label>
-        <label class="check-field"><input id="rename-claude" type="checkbox" checked /> Use the new name in Claude (Remote Control)</label>
+        <label class="check-field"><input id="rename-claude" type="checkbox" checked /> Use the New Name in Claude (Remote Control)</label>
         <p id="rename-session" class="env-note" hidden>This project has a session running. ccfleet stops it, renames the folder, then starts it again in the same conversation. Commands left running in the background stop too. Nothing happens if claude is working or the input box holds unsent text.</p>
         <p id="rename-error" class="dialog-error" role="alert" hidden></p>
         <menu>
@@ -173,27 +173,27 @@
           <span>Effort</span>
           <select id="settings-effort">
             <option value="" id="settings-effort-default"></option>
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-            <option value="highest">highest</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="highest">Highest</option>
           </select>
         </label>
         <label class="field">
-          <span>Permission prompts</span>
+          <span>Permission Prompts</span>
           <select id="settings-skip">
             <option value="" id="settings-skip-default"></option>
-            <option value="false">On: claude asks before acting</option>
+            <option value="false">On: Claude Asks Before Acting</option>
             <option value="true">Off: --dangerously-skip-permissions</option>
           </select>
         </label>
-        <label class="check-field"><input id="settings-keep" type="checkbox" /> Restart the session if it stops</label>
+        <label class="check-field"><input id="settings-keep" type="checkbox" /> Restart the Session if It Stops</label>
         <p class="env-note">ccfleet checks every 30 seconds and backs off between restarts. Killing the session from ccfleet stops it for good, and it gives up after repeated crashes.</p>
         <p id="settings-skip-warning" class="dialog-warning" hidden>With prompts off, claude can read, change and delete any file your account can reach in this project's session without asking.</p>
         <p id="settings-error" class="dialog-error" role="alert" hidden></p>
         <menu>
           <button id="settings-cancel" type="button">Cancel</button>
-          <button id="settings-reload" type="button" hidden>Save &amp; reload</button>
+          <button id="settings-reload" type="button" hidden>Save &amp; Reload</button>
           <button id="settings-save" type="submit" class="primary">Save</button>
         </menu>
       </form>
@@ -204,7 +204,7 @@
         <h3 id="root-dialog-title" class="env-dialog-title"></h3>
         <p class="env-note">Defaults for every project in this root. A project's own Settings still win.</p>
         <label class="field">
-          <span>Display name</span>
+          <span>Display Name</span>
           <input id="root-name" type="text" maxlength="40" autocomplete="off" />
           <small id="root-key-note"></small>
         </label>
@@ -221,17 +221,17 @@
           <span>Effort</span>
           <select id="root-effort">
             <option value="" id="root-effort-default"></option>
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-            <option value="highest">highest</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="highest">Highest</option>
           </select>
         </label>
         <label class="field">
-          <span>Permission prompts</span>
+          <span>Permission Prompts</span>
           <select id="root-skip">
             <option value="" id="root-skip-default"></option>
-            <option value="false">On: claude asks before acting</option>
+            <option value="false">On: Claude Asks Before Acting</option>
             <option value="true">Off: --dangerously-skip-permissions</option>
           </select>
         </label>
@@ -246,14 +246,14 @@
 
     <dialog id="new-repo-dialog" class="form-dialog" aria-labelledby="new-repo-title">
       <form id="new-repo-form" method="dialog">
-        <h3 id="new-repo-title" class="env-dialog-title">New repo</h3>
+        <h3 id="new-repo-title" class="env-dialog-title">New Repo</h3>
         <p class="env-note">Creates an empty folder and runs <code>git init</code>. No remote is added.</p>
         <label class="field" id="new-repo-root-field" hidden>
           <span>Root</span>
           <select id="new-repo-root"></select>
         </label>
         <label class="field">
-          <span>Folder name</span>
+          <span>Folder Name</span>
           <input id="new-repo-name" type="text" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
           <small>Letters, digits, dot, dash and underscore. Must start with a letter or digit.</small>
         </label>
@@ -267,7 +267,7 @@
 
     <dialog id="clone-dialog" class="form-dialog" aria-labelledby="clone-title">
       <form id="clone-form" method="dialog">
-        <h3 id="clone-title" class="env-dialog-title">Clone repo</h3>
+        <h3 id="clone-title" class="env-dialog-title">Clone Repo</h3>
         <p class="env-note">Runs <code>git clone</code>. ccfleet never overwrites a folder that already exists.</p>
         <label class="field" id="clone-root-field" hidden>
           <span>Root</span>
@@ -279,7 +279,7 @@
           <small>https://, ssh:// or git@host:owner/repo. Private repos need a git credential helper (HTTPS) or a key and a known host entry (SSH) already set up on this machine.</small>
         </label>
         <label class="field">
-          <span>Folder name (optional)</span>
+          <span>Folder Name (Optional)</span>
           <input id="clone-name" type="text" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" spellcheck="false" autocomplete="off" autocapitalize="off" />
         </label>
         <p id="clone-error" class="dialog-error" role="alert" hidden></p>
