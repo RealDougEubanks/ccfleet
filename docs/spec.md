@@ -456,7 +456,7 @@ A schedule:
 - `prompt` has control characters removed and whitespace, including line breaks, collapsed to single spaces, since Enter would submit it early. At most 4000 characters after cleaning.
 - A run sends only when claude is idle and its input box is empty. Text typed into the box and not sent counts as busy, so a scheduled prompt is never added to someone's draft. Claude Code's dimmed suggested prompt does not count; the pane is read with escapes (`capture-pane -e`) to tell the two apart.
 - `wait_minutes` (0 to 120, default 0): how long a run waits for a busy session, checking every 30 seconds. 0 skips at once.
-- `result` is `sent`, `skipped_busy` (claude is working, waiting for input, or has an unsent draft; `error_code` is `INPUT_DRAFT` for a draft, `WAIT_TIMEOUT` when `wait_minutes` ran out, `ALREADY_RUNNING` if the same schedule is still waiting), `skipped_no_session` (`SESSION_GONE` if it ended while waiting), `skipped_not_ready` (claude has exited, or a started session wasn't ready within 90 seconds) or `failed`.
+- `result` is `sent`, `skipped_busy` (claude is working, waiting for input, or has an unsent draft; `error_code` is `INPUT_DRAFT` for a draft, `WAIT_TIMEOUT` when `wait_minutes` ran out, `ALREADY_RUNNING` if the same schedule is still waiting), `skipped_no_session` (`SESSION_GONE` if it ended while waiting), `skipped_not_ready` (claude has exited, or a started session didn't show its input box within 90 seconds) or `failed`.
 - With `start_if_stopped`, a run with no session starts one (with `--continue`), waits until claude is idle, then sends.
 - Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
 
