@@ -389,3 +389,17 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** Their text can come from outside, such as a repo name or a server's reply. Each file is opened without following symlinks, limited to 16 KB and checked against a strict schema, and its text is only ever shown as text. A bad file is listed by name and error code and never breaks a page, so one broken job cannot hide the others.
 - **Recorded by:** Claude (Opus 5.6)
 - **Date:** 2026-12-22
+
+---
+
+- **Assumption:** The overnight summary is written by a one-off Claude call without tools, not by a coordinator session.
+- **Why:** It reads the answers of every session, and those can quote web pages, issues or mail that try to give instructions. A session with ccfleet's tools could act on them; a call without tools can only write a wrong summary. It also needs no extra project, no running session and no project opened to agents. The coordinator can read the result with `get_summary`.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-22
+
+---
+
+- **Assumption:** Numbers in the summary come from ccfleet's event history, never from Claude, and the summary is off until a time is set.
+- **Why:** Facts stay right when the text is wrong or missing. It is off by default because it sends text from all projects to Claude in one request and uses the account's allowance, which the owner should choose. The sessions' text already went to the same account when they ran.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-22

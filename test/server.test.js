@@ -23,6 +23,8 @@ process.env.CCFLEET_ROOTS = '';
 process.env.LOG_FILE = '';
 // Same for alerts: a test must never send a real one.
 process.env.CCFLEET_ALERT_PROVIDER = '';
+process.env.CCFLEET_SUMMARY_CRON = '';
+process.env.CCFLEET_SUMMARY_MODEL = '';
 // The suite makes more requests in a minute than the default limit allows.
 process.env.RATE_LIMIT_PER_MINUTE = '100000';
 delete process.env.BASIC_AUTH_USER;
@@ -1255,4 +1257,13 @@ test('scheduled tasks appear in /api/tasks, on the project and as an alert', asy
     await fs.rm(dir, { recursive: true, force: true });
     await fs.rm(path.join(tmpGitRoot, 'taskproj'), { recursive: true, force: true });
   }
+});
+
+// ---- overnight summary --------------------------------------------------------
+
+test('GET /api/summary answers before there is a summary, and POST needs JSON', async () => {
+  const res = await get('/api/summary');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { summary: null, writing: false, next_run_at: null });
+  assert.equal((await fetch(`${base}/api/summary`, { method: 'POST' })).status, 415);
 });

@@ -9,6 +9,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
   const LIGHTS_POLL_MS = 15 * 1000;
   const DAY_POLL_MS = 60 * 1000;
   const EVENT_DELAY_MS = 300;
+  const SUMMARY_POLL_MS = 5 * 1000;
   const MAX_CHANGES = 8;
   const SVG = 'http://www.w3.org/2000/svg';
   const LAMPS = [['red', 'M8 5v14M16 5v14'], ['yellow', 'M12 4v10M12 20v.01'], ['green', 'M12 20V5M5 11l7-7 7 7']];
@@ -26,7 +27,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   const dash = document.getElementById('dashboard-view');
   const board = document.getElementById('board-view');
-  const data = { lights: null, day: null, changes: null, health: null, resources: null, tasks: null, error: null };
+  const data = { lights: null, day: null, changes: null, health: null, resources: null, tasks: null, summary: null, error: null };
   let view = null; // 'dashboard' | 'board' | null
   let selected = null;
   let wall = false;
@@ -34,6 +35,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
   let lightsTimer = null;
   let dayTimer = null;
   let eventTimer = null;
+  let summaryTimer = null;
 
   // ---- small pieces ----
 
@@ -168,6 +170,74 @@ window.ccfleetDashboard = function createDashboard(helpers) {
       list.append(li);
     }
     return list;
+  }
+
+  const SUMMARY_ERRORS = {
+    SUMMARY_TIMEOUT: 'Claude took too long, so only the facts are shown.',
+    SUMMARY_CLAUDE_MISSING: 'Claude Code was not found on this machine, so only the facts are shown.',
+  };
+
+  function summaryFacts(p) {
+    return [
+      p.working_ms ? `${span(p.working_ms)} Working` : null,
+      p.turns_finished ? plural(p.turns_finished, 'Turn Finished', 'Turns Finished') : null,
+      p.errors ? plural(p.errors, 'Stop on an Error', 'Stops on Errors') : null,
+      p.schedules_failed ? plural(p.schedules_failed, 'Failed Scheduled Prompt', 'Failed Scheduled Prompts') : null,
+    ].filter(Boolean).join(' · ');
+  }
+
+  async function requestSummary() {
+    data.summary = { ...data.summary, writing: true };
+    render();
+    try {
+      data.summary = await api('/api/summary', { method: 'POST', body: '{}' });
+    } catch (err) {
+      data.summary = { ...data.summary, writing: false, failed: err.message };
+    }
+    render();
+    pollSummary();
+  }
+
+  function summary() {
+    const { summary: last, writing, next_run_at: next, failed } = data.summary;
+    const sec = elem('section', 'dash-section');
+    const head = elem('div', 'dash-row');
+    const again = key(button(writing ? 'Writing…' : last ? 'Write a New One' : 'Write One Now', 'small', requestSummary), 'summary');
+    again.disabled = writing;
+    head.append(heading('h2', 'Overnight Summary'), again);
+    sec.append(head);
+    if (failed) sec.append(elem('p', 'dialog-error', failed));
+    if (!last) {
+      const p = elem('p', 'dash-panel dash-empty', writing ? 'Claude is reading what the sessions did in the last 14 hours. This can take a minute.' : 'No summary yet. ');
+      if (!writing) {
+        if (next) p.append(document.createTextNode(`The first one is due ${fmtClock(next)}.`));
+        else p.append(document.createTextNode('To get one every morning, set '), elem('code', null, 'CCFLEET_SUMMARY_CRON'), document.createTextNode(' in ccfleet’s .env file.'));
+      }
+      sec.append(p);
+      return sec;
+    }
+    const box = elem('div', 'dash-panel summary');
+    if (last.headline) box.append(elem('p', 'summary-headline', last.headline));
+    if (last.error_code) box.append(elem('p', 'muted', SUMMARY_ERRORS[last.error_code] || 'Claude could not write the text this time, so only the facts are shown.'));
+    if (!last.projects.length) box.append(elem('p', 'dash-empty', 'No project did anything in this time.'));
+    const list = elem('ul', 'summary-list');
+    for (const p of last.projects) {
+      const li = elem('li');
+      const top = elem('div', 'need-top');
+      top.append(projectLink(p.project, 'mono change-name'), elem('span', 'muted', summaryFacts(p)));
+      li.append(top);
+      if (p.did) li.append(elem('p', null, p.did));
+      if (p.needs) {
+        const needs = elem('p', 'summary-needs');
+        needs.append(elem('strong', null, 'Left for You: '), document.createTextNode(p.needs));
+        li.append(needs);
+      }
+      list.append(li);
+    }
+    box.append(list);
+    const when = `Covers ${fmtClock(last.from)} to ${fmtClock(last.to)}.`;
+    sec.append(box, elem('p', 'muted', last.headline ? `${when} Written by Claude from what the sessions said, so check anything important.` : when));
+    return sec;
   }
 
   function needsYou() {
@@ -395,6 +465,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     const two = elem('div', 'dash-two');
     two.append(needsYou(), changes());
     nodes.push(two);
+    if (data.summary) nodes.push(summary());
     if (data.day) {
       const cards = elem('div', 'dash-cards');
       cards.append(
@@ -487,6 +558,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   async function loadDay() {
     if (view !== 'dashboard') return;
+    loadSummary();
     // /health answers 503 with the same body when a check fails.
     const health = fetch('/health').then((r) => r.json()).catch(() => null);
     const [day, checks, resources, tasks] = await Promise.all([
@@ -497,6 +569,22 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     ]);
     Object.assign(data, { day, health: checks && checks.checks ? checks : null, resources, tasks });
     render();
+  }
+
+  async function loadSummary() {
+    try {
+      data.summary = await api('/api/summary');
+    } catch (err) {
+      data.error = err.message;
+    }
+    render();
+    pollSummary();
+  }
+
+  // Looks again soon while a summary is being written.
+  function pollSummary() {
+    clearTimeout(summaryTimer);
+    if (data.summary && data.summary.writing && view === 'dashboard' && !document.hidden) summaryTimer = setTimeout(loadSummary, SUMMARY_POLL_MS);
   }
 
   function onEvent() {
@@ -523,6 +611,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     clearInterval(lightsTimer);
     clearInterval(dayTimer);
     clearTimeout(eventTimer);
+    clearTimeout(summaryTimer);
     stream = null;
     lightsTimer = null;
     dayTimer = null;

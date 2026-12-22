@@ -640,6 +640,34 @@ The day since midnight, server time: `from`, `to`, `projects` (each with `segmen
 - `tokens` covers running sessions, subagents included, and is refreshed every 5 minutes. `partial` means a transcript was too big to read whole, so the number is a minimum.
 - Shared between clients for 30 seconds.
 
+### Overnight summary
+
+What each project did in the 14 hours before it was written. ccfleet works out the facts from the event history; Claude writes the text.
+
+- Written at `CCFLEET_SUMMARY_CRON`, or on request. One that came due while ccfleet was down or the machine slept is still written within 6 hours. Only the latest is kept, in `summary.json` in the state directory (mode `0600`).
+- Claude gets, per project, up to 6 turns: the prompt (300 characters) and Claude's last text in the turn (1200 characters), at most 120,000 characters in all and 30 projects. This text goes to Anthropic under the account the sessions use. It is not stored or logged by ccfleet.
+- The call is `claude -p` in safe mode with no tools, hooks, MCP servers or saved conversation, a 3-minute limit and a spending limit of 1 USD. Its answer is checked against a schema, cut to length, and used only for projects that were in the input.
+- If Claude fails, the summary has the facts and an `error_code`: `SUMMARY_TIMEOUT`, `SUMMARY_CLAUDE_MISSING`, `SUMMARY_CLAUDE_FAILED` or `SUMMARY_BAD_REPLY`.
+
+#### `GET /api/summary`
+
+```json
+{
+  "summary": {
+    "version": 1, "from": "…", "to": "…", "headline": "…", "error_code": null,
+    "projects": [{ "project": "client-1/api", "did": "…", "needs": null, "working_ms": 5039090, "waiting_ms": 0, "turns_finished": 3, "errors": 0, "schedules_failed": 0 }]
+  },
+  "writing": false,
+  "next_run_at": "…"
+}
+```
+
+`summary` is `null` until the first one. `headline`, `did` and `needs` are `null` without Claude's text; they are untrusted, so show them as text. `next_run_at` is `null` without a schedule.
+
+#### `POST /api/summary`
+
+Starts one now and returns 202 with the same body, `writing: true`. Needs `Content-Type: application/json`. While one is being written the request joins it. 429 `SUMMARY_TOO_SOON` within a minute of the last.
+
 ### Phone alerts
 
 Off unless `CCFLEET_ALERT_PROVIDER` is set; needs the hook. An alert is sent when a session in tmux needs input, and, if `CCFLEET_ALERT_LONG_TURN_MINUTES` is set, when a turn of at least that length finishes without being interrupted.
@@ -831,6 +859,9 @@ ccfleet/
 │   ├── eventStream.js   ← Server-Sent Events
 │   ├── waitWatcher.js   ← notices when a question was answered
 │   ├── tasks.js         ← reads what jobs outside ccfleet report
+│   ├── summary.js       ← overnight summary: facts, schedule, storage
+│   ├── summaryWriter.js ← the Claude call that writes its text
+│   ├── recentTurns.js   ← prompts and answers since a given time
 │   ├── overview.js      ← data for the dashboard and light board
 │   ├── lights.js        ← session status to stoplight
 │   ├── dayTimeline.js   ← events to working and waiting times
