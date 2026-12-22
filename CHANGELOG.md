@@ -26,6 +26,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Merged and closed pull requests are checked on GitHub once an hour instead of once a minute.
 
 ### Fixed
+- Scheduled prompts with **Start the Session First** always failed when the session was not running, after the change that added prompts between sessions.
+- Such a prompt could also be typed before Claude's input box was on screen. The text then sat unsent in the box, although the run was recorded as sent. ccfleet now waits for the box, retries when it cannot look at a starting session, and logs why a run failed.
 - Prompts over about 800 characters were taken by Claude Code for one or more pastes, and repeated stretches could be lost. ccfleet now types them in short pieces, for scheduled prompts too.
 - A scheduled prompt ending in `;` lost it, and one ending in `\` stayed unsent in the input box.
 - A draft that starts with an empty line now counts as unsent text.
