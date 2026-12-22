@@ -244,6 +244,12 @@ Every project's ⋯ menu has **Settings**. It overrides `CLAUDE_MODEL`, `CLAUDE_
 
 Each project's detail page (select its name) has a **Scheduled prompts** panel. A schedule is a cron expression and a prompt. When it comes due, ccfleet types the prompt into the running session, or skips the run if claude is busy, waiting for you, or you have typed something you haven't sent. A schedule can instead wait up to two hours for the session to be free, and can start the session first. Schedules are kept in `schedules.json` in the state directory.
 
+## Scheduled tasks
+
+Jobs that launchd, cron or systemd run for a project can show on its page too. The job writes a small JSON file when it starts and ends, and ccfleet shows its schedule, its last result and whether a run was missed. Failed and missed tasks are also named on the dashboard. ccfleet only reads these files. The format is in [docs/scheduledTasksSpec.md](docs/scheduledTasksSpec.md).
+
+ccfleet runs on the same machine as the jobs, so it cannot tell you that the machine is down. Use an outside monitor for that.
+
 ## Exact status and phone alerts
 
 By default ccfleet reads each session's status from its terminal. To have Claude Code report it instead, add ccfleet's hook to your Claude Code settings:

@@ -199,3 +199,18 @@ test('cancelling a call aborts its request and sends no answer', async () => {
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual(lines.map((l) => l.id), [8]);
 });
+
+test('list_tasks filters by project and root', async () => {
+  const task = (id, project) => ({ id, project });
+  const { client } = fakeClient({
+    'GET /api/tasks': () => ({ tasks: [task('a', 'app'), task('b', 'work/app'), task('c', 'work/site')], invalid: [{ file: 'x.json', error_code: 'TASK_FILE_INVALID' }] }),
+  });
+  const ids = async (args) => JSON.parse((await call('list_tasks', args, client)).result.content[0].text).tasks.map((t) => t.id);
+  assert.deepEqual(await ids({}), ['a', 'b', 'c']);
+  assert.deepEqual(await ids({ name: 'app' }), ['a']);
+  assert.deepEqual(await ids({ name: 'app', root: 'work' }), ['b']);
+  assert.deepEqual(await ids({ root: 'work' }), ['b', 'c']);
+  assert.deepEqual(await ids({ root: 'default' }), ['a']);
+  const all = JSON.parse((await call('list_tasks', {}, client)).result.content[0].text);
+  assert.deepEqual(all.invalid, [{ file: 'x.json', error_code: 'TASK_FILE_INVALID' }]);
+});

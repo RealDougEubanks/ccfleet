@@ -1222,3 +1222,37 @@ test('GET /api/overview and /api/overview/today answer without sessions and are 
   assert.ok(Array.isArray(today.projects));
   assert.ok(Date.parse(today.from) <= Date.parse(today.to));
 });
+
+// ---- scheduled tasks ----------------------------------------------------------
+
+test('scheduled tasks appear in /api/tasks, on the project and as an alert', async () => {
+  await fs.mkdir(path.join(tmpGitRoot, 'taskproj', '.git'), { recursive: true });
+  const dir = path.join(tmpStateDir, 'tasks');
+  await fs.mkdir(dir, { recursive: true });
+  const started = new Date(Date.now() - 60000).toISOString();
+  const write = (id, project, result) => fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify({
+    version: 1, id, project, name: id, description: '', scheduler: 'launchd', cron: null, enabled: true,
+    last_run: { started_at: started, finished_at: started, result, summary: '<b>x</b>' },
+  }));
+  await write('good', 'taskproj', 'ok');
+  await write('bad', 'taskproj', 'failed');
+  await write('gone', 'no-longer-here', 'ok');
+  await fs.writeFile(path.join(dir, 'broken.json'), '{');
+  // Results are kept for two seconds; an earlier test may have read an empty folder.
+  await new Promise((resolve) => { setTimeout(resolve, 2100); });
+  try {
+    const all = await (await get('/api/tasks')).json();
+    assert.deepEqual(all.tasks.map((t) => [t.id, t.status, t.project_found]), [['bad', 'failed', true], ['gone', 'ok', false], ['good', 'ok', true]]);
+    assert.deepEqual(all.invalid, [{ file: 'broken.json', error_code: 'TASK_FILE_INVALID' }]);
+    const detail = await (await get('/api/projects/taskproj/detail')).json();
+    assert.deepEqual(detail.tasks.map((t) => t.id), ['bad', 'good']);
+    assert.equal(detail.tasks[0].last_run.summary, '<b>x</b>');
+    assert.equal(detail.project.task_alert, 'failed');
+    const { projects } = await (await get('/api/projects')).json();
+    assert.equal(projects.find((p) => p.name === 'taskproj').task_alert, 'failed');
+    assert.ok(projects.filter((p) => p.name !== 'taskproj').every((p) => p.task_alert === null));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(path.join(tmpGitRoot, 'taskproj'), { recursive: true, force: true });
+  }
+});

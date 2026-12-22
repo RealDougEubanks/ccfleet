@@ -1,6 +1,6 @@
 # Specification: scheduled tasks on the project page
 
-Status: proposed, 2026-12-21. Not built.
+Status: work items 1 to 5 built, 2026-12-22. Item 6 belongs to the Guardian repo. Changes made while building are listed under [Changes from the proposal](#changes-from-the-proposal).
 
 ## Problem
 
@@ -53,16 +53,18 @@ A file works whether or not ccfleet is running, needs no credentials, and suits 
 | `id` | `^[a-z0-9][a-z0-9-]{0,63}$`, and equal to the file name without `.json` |
 | `project` | A project key accepted by `isValidProjectKey` (`<root>/<name>`, or `<name>` in the default root) |
 | `name` | 1 to 80 characters |
-| `description` | Up to 200 characters |
+| `description` | Up to 200 characters. Required, but may be empty |
 | `scheduler` | `launchd`, `cron`, `systemd` or `other` |
 | `cron` | Five fields as in `lib/cron.js`, in the server's local time, or `null` for on demand |
 | `grace_minutes` | 1 to 1440, default 30. How late a run may be before it counts as missed |
 | `enabled` | `false` shows the task as paused and never as missed |
 | `last_run` | `null` before the first run |
-| `last_run.started_at` | ISO 8601 in UTC |
-| `last_run.finished_at` | ISO 8601 in UTC, or `null` while running |
-| `last_run.result` | `ok`, `review` (it worked and found something), `failed`, or `null` while running |
-| `last_run.summary` | Up to 200 characters. Must not contain secrets, because the page shows it |
+| `last_run.started_at` | ISO 8601 in UTC, ending in `Z` (`+00:00` is refused) |
+| `last_run.finished_at` | The same format, not before `started_at`, or `null` while running |
+| `last_run.result` | `ok`, `review` (it worked and found something) or `failed`. `null` exactly when `finished_at` is `null` |
+| `last_run.summary` | Up to 200 characters, or `null`. Must not contain secrets, because the page shows it |
+
+Every field is required except `grace_minutes`, and unknown fields are refused.
 
 Writers create a temporary file in the same folder with mode `0600` and rename it into place, so ccfleet never reads half a file. The temporary name must not end in `.json`. The folder has mode `0700`. A job that can't write its file logs the error and carries on: reporting must never stop the job.
 
@@ -71,12 +73,12 @@ Writers create a temporary file in the same folder with mode `0600` and rename i
 ccfleet works out the status on each read. The first match wins:
 
 1. **paused:** `enabled` is false.
-2. **missed:** `cron` is set, and the most recent due time plus `grace_minutes` has passed with no run started at or after that due time. For a task that has never run, only due times after the file was last modified count.
-3. **running:** `finished_at` is null and the run started less than 6 hours ago.
+2. **running:** `finished_at` is null and the run started less than 6 hours ago.
+3. **missed:** `cron` is set, and no run started at or after the latest due time that is at least `grace_minutes` ago. For a task that has never run, only due times after the file was last modified count.
 4. **failed:** `finished_at` is null and the run is older than that, or `result` is `failed`.
 5. **review**, **ok**, or **waiting** if it has never run.
 
-`lib/cron.js` only looks forward today (`nextRun`), so this needs a `previousRun` beside it.
+Due times in the hour skipped by a daylight saving change don't count, as with scheduled prompts.
 
 ccfleet runs on the same Mac as these jobs, so **missed** cannot reveal that the Mac itself is down. An outside monitor such as Uptime Kuma still has to cover that.
 
@@ -84,7 +86,7 @@ ccfleet runs on the same Mac as these jobs, so **missed** cannot reveal that the
 
 - `GET /api/projects/:project_name/detail` adds `tasks`, an array for that project.
 - `GET /api/tasks` returns `{ "tasks": [...], "invalid": [{ "file", "error_code" }] }` for every project.
-- `GET /api/sessions` and the project list add `task_alert`: `failed`, `missed` or `null`.
+- `GET /api/sessions`, `GET /api/projects` and `project` in the detail add `task_alert`: `failed`, `missed` or `null`.
 - The MCP server gets a read-only `list_tasks`, and `get_project` includes `tasks`.
 
 Each task is returned with its file's fields plus `status` and `next_run_at`.
@@ -94,7 +96,7 @@ Each task is returned with its file's fields plus `status` and `next_run_at`.
 Summaries can carry text from outside, such as repo names or server output.
 
 - Validate every file with a strict zod schema. An invalid file is listed under `invalid` and never breaks the page.
-- Read regular files only, without following symlinks, at most 16 KB each and 100 files. Log when the limit is passed.
+- Read regular files only, without following symlinks, at most 16 KB each and 100 files. When the limit is passed, the first file left out is listed as `TASK_LIMIT_REACHED`.
 - Run `name`, `description` and `summary` through `cleanDisplayText`, and render with `textContent`.
 - The panel has no links or buttons built from file contents.
 
@@ -123,6 +125,13 @@ Summaries can carry text from outside, such as repo names or server output.
 - A corrupt, oversized or symlinked file is listed as invalid and the page still loads.
 - HTML in a summary shows as plain text.
 - Unit tests cover each status, each field limit, a daylight saving change and the 100-file limit.
+
+## Changes from the proposal
+
+- **Running comes before missed.** A long run that is still going when the next one comes due would otherwise show as missed.
+- **Missed looks at the latest due time whose grace is over**, not at the latest due time. A task that runs every 15 minutes with 30 minutes of grace could otherwise never be missed.
+- `summary` may be `null`, and `finished_at` and `result` must be set or `null` together.
+- The dashboard page did not exist when this was proposed. Its Machine Health card gets a **Scheduled Tasks** row that names failed and missed tasks. **Tasks Without a Project** and unusable files are on the Projects page.
 
 ## Later
 

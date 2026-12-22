@@ -27,6 +27,8 @@ const state = {
   otherSessions: [],
   peers: [],
   peersError: null,
+  tasks: [],
+  invalidTasks: [],
 };
 
 // Last status this browser saw per clone, so a toast fires once per change
@@ -122,6 +124,8 @@ const el = {
   renameName: $('rename-name'),
   renameClaude: $('rename-claude'),
   renameSession: $('rename-session'),
+  renameTasks: $('rename-tasks'),
+  tasksSection: $('tasks-section'),
   renameError: $('rename-error'),
   renameSave: $('rename-save'),
   renameCancel: $('rename-cancel'),
@@ -362,6 +366,7 @@ async function refresh() {
       refreshAutostart(),
       refreshSettings(),
       refreshClones(),
+      refreshTasks(),
     ]);
     state.projects = projects.projects || [];
     state.rootErrors = new Set(projects.root_errors || []);
@@ -449,6 +454,16 @@ function sessionMeta(s, status) {
   return [doneAt && `Replied ${doneAt}`, idleFor && `Idle ${idleFor}`].filter(Boolean).join(' · ') || 'Idle';
 }
 
+async function refreshTasks() {
+  try {
+    const data = await api('/api/tasks');
+    state.tasks = data.tasks;
+    state.invalidTasks = data.invalid;
+  } catch (err) {
+    showToast(`Could not load scheduled tasks: ${err.message}`, 'error');
+  }
+}
+
 async function refreshPeers() {
   try {
     const data = await api('/api/peers');
@@ -470,6 +485,7 @@ function render() {
   renderRootSwitcher();
   renderActive();
   renderPeers();
+  renderLooseTasks();
   renderStart();
 }
 
@@ -573,7 +589,7 @@ function renderSessionGroup(root, sessions, allInRoot) {
 }
 
 function projectFromSession(s) {
-  return { name: s.project_name, root: s.root, key: s.key, session_conflict: s.session_conflict, session_name: s.session_name };
+  return { name: s.project_name, root: s.root, key: s.key, session_conflict: s.session_conflict, session_name: s.session_name, task_alert: s.task_alert };
 }
 
 function renderSessionRow(s) {
@@ -965,8 +981,15 @@ function renderKeepRunningBadge(project) {
   return badge;
 }
 
+function renderTaskBadge(project) {
+  if (!project.task_alert) return null;
+  const badge = elem('span', 'badge failed', project.task_alert === 'failed' ? 'Task Failed' : 'Task Missed');
+  badge.title = 'A scheduled task needs a look. See the project page.';
+  return badge;
+}
+
 function nameBadges(project) {
-  return [renderAutostartFailure(project), renderPromptsOffBadge(project), renderBootBadge(project), renderKeepRunningBadge(project), renderConflictBadge(project)].filter(Boolean);
+  return [renderTaskBadge(project), renderAutostartFailure(project), renderPromptsOffBadge(project), renderBootBadge(project), renderKeepRunningBadge(project), renderConflictBadge(project)].filter(Boolean);
 }
 
 async function setAutostart(project, input) {
@@ -1513,7 +1536,7 @@ function renderDetail() {
   const left = elem('div', 'detail-col');
   const right = elem('div', 'detail-col');
   left.append(...[renderPreview(data, d), renderActivity(data, d), renderAgents(data, d)].filter(Boolean));
-  right.append(...[renderPullRequests(data), renderSchedules(data), renderFiles(data), renderConversations(data)].filter(Boolean));
+  right.append(...[renderPullRequests(data), renderTasks(data), renderSchedules(data), renderFiles(data), renderConversations(data)].filter(Boolean));
   grid.append(left, right);
   nodes.push(grid);
 
@@ -1725,6 +1748,94 @@ function renderConversations(data) {
 }
 
 
+// ---- scheduled tasks ----
+
+const TASK_STATUS = {
+  failed: ['Failed', 'failed'],
+  missed: ['Missed', 'failed'],
+  review: ['Needs Review', 'needs'],
+  running: ['Running', 'working'],
+  ok: ['OK', ''],
+  waiting: ['Has Not Run Yet', ''],
+  paused: ['Paused', ''],
+};
+const TASK_FILE_ERRORS = {
+  TASK_FILE_INVALID: 'Not in the Expected Format',
+  TASK_FILE_TOO_LARGE: 'Too Large',
+  TASK_FILE_UNREADABLE: 'Cannot Be Read',
+  TASK_ID_MISMATCH: 'Its ID Does Not Match the File Name',
+  TASK_LIMIT_REACHED: 'Over the Limit of 100 Tasks; Later Files Are Left Out Too',
+};
+
+function runLength(run) {
+  const seconds = Math.round((Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  return m < 60 ? `${m}m ${seconds % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+// Everything here was written by the task, so it is only ever set as text.
+function renderTaskRow(t, extra) {
+  const li = elem('li', `schedule-row${t.enabled ? '' : ' paused'}`);
+  const top = elem('div', 'schedule-top');
+  const [label, kind] = TASK_STATUS[t.status];
+  top.append(elem('strong', null, t.name), elem('span', `status-badge ${kind}`, label));
+  li.append(top);
+  if (extra) li.append(elem('p', 'row-meta', extra));
+  if (t.description) li.append(elem('p', 'schedule-prompt', t.description));
+  const when = elem('p', 'row-meta');
+  if (t.cron) {
+    when.append(elem('code', null, t.cron));
+    if (t.next_run_at) when.append(document.createTextNode(` · Next ${fmtClock(t.next_run_at)}`));
+  } else {
+    when.textContent = 'Runs on Demand';
+  }
+  li.append(when);
+  const run = t.last_run;
+  if (run) {
+    const time = run.finished_at ? `Last Run ${fmtClock(run.started_at)}, Took ${runLength(run)}` : `Started ${fmtClock(run.started_at)}`;
+    // When a run was missed, the badge no longer says how the last one went.
+    const result = t.status === 'missed' && run.result ? ` (${TASK_STATUS[run.result][0]})` : '';
+    li.append(elem('p', 'row-meta', [`${time}${result}`, run.summary].filter(Boolean).join(': ')));
+  }
+  return li;
+}
+
+function renderTasks(data) {
+  if (!data.tasks.length) return null;
+  const list = elem('ul', 'schedule-list');
+  list.append(...data.tasks.map((t) => renderTaskRow(t)));
+  return panel(`Scheduled Tasks (${data.tasks.length})`, list);
+}
+
+// Tasks no project page can show, and task files ccfleet could not use.
+function renderLooseTasks() {
+  const loose = state.tasks.filter((t) => !t.project_found);
+  el.tasksSection.hidden = !loose.length && !state.invalidTasks.length;
+  const nodes = [];
+  const group = (title, note, rows) => {
+    const list = elem('ul', 'schedule-list');
+    list.append(...rows);
+    const box = elem('div', 'card');
+    box.append(elem('p', 'row-meta', note), list);
+    nodes.push(elem('h2', null, title), box);
+  };
+  if (loose.length) {
+    group('Tasks Without a Project', 'These scheduled tasks report under a project ccfleet cannot find. It may have been renamed or deleted.',
+      loose.map((t) => renderTaskRow(t, `Reports as ${t.project}`)));
+  }
+  if (state.invalidTasks.length) {
+    group('Task Files With Problems', 'ccfleet could not use these files, so their tasks are not shown.', state.invalidTasks.map((f) => {
+      const li = elem('li', 'schedule-row');
+      const top = elem('div', 'schedule-top');
+      top.append(elem('code', null, f.file), elem('span', 'row-meta danger-text', TASK_FILE_ERRORS[f.error_code] || f.error_code));
+      li.append(top);
+      return li;
+    }));
+  }
+  el.tasksSection.replaceChildren(...nodes);
+}
+
 // ---- scheduled prompts ----
 
 const RUN_LABEL = {
@@ -1926,6 +2037,7 @@ function openRename(project) {
   el.renameClaude.checked = true;
   renameStopsSession = state.sessions.some((s) => s.key === project.key);
   el.renameSession.hidden = !renameStopsSession;
+  el.renameTasks.hidden = !state.tasks.some((t) => t.project === project.key);
   setDialogError(el.renameError, '');
   el.renameSave.disabled = false;
   el.renameDialog.showModal();

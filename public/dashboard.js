@@ -26,7 +26,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
 
   const dash = document.getElementById('dashboard-view');
   const board = document.getElementById('board-view');
-  const data = { lights: null, day: null, changes: null, health: null, resources: null, error: null };
+  const data = { lights: null, day: null, changes: null, health: null, resources: null, tasks: null, error: null };
   let view = null; // 'dashboard' | 'board' | null
   let selected = null;
   let wall = false;
@@ -333,6 +333,18 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     return sec;
   }
 
+  // Names the tasks that need a look; the rest are only counted.
+  function taskRow({ tasks, invalid }) {
+    const named = (status, label) => {
+      const names = tasks.filter((t) => t.status === status).map((t) => t.name);
+      return names.length ? `${label}: ${names.join(', ')}` : null;
+    };
+    const bad = [named('failed', 'Failed'), named('missed', 'Missed'), invalid.length ? plural(invalid.length, 'Unreadable File', 'Unreadable Files') : null].filter(Boolean);
+    const review = named('review', 'Review');
+    const text = [...bad, review].filter(Boolean).join('; ');
+    return ['Scheduled Tasks', text || `${tasks.length} on Track`, bad.length ? 'bad' : null];
+  }
+
   function healthRows() {
     const rows = [];
     if (data.health) {
@@ -348,6 +360,7 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     if (ran + failed + skipped) {
       rows.push(['Scheduled Prompts', [`${ran} Sent`, skipped && `${skipped} Skipped`, failed && `${failed} Failed`].filter(Boolean).join(', '), failed ? 'bad' : null]);
     }
+    if (data.tasks && (data.tasks.tasks.length || data.tasks.invalid.length)) rows.push(taskRow(data.tasks));
     rows.push(['ccfleet Running Since', fmtClock(data.day.ccfleet_started_at)]);
     return rows;
   }
@@ -476,12 +489,13 @@ window.ccfleetDashboard = function createDashboard(helpers) {
     if (view !== 'dashboard') return;
     // /health answers 503 with the same body when a check fails.
     const health = fetch('/health').then((r) => r.json()).catch(() => null);
-    const [day, checks, resources] = await Promise.all([
+    const [day, checks, resources, tasks] = await Promise.all([
       api('/api/overview/today').catch((err) => { data.error = err.message; return data.day; }),
       health,
       api('/api/system/resources').catch(() => null),
+      api('/api/tasks').catch(() => null),
     ]);
-    Object.assign(data, { day, health: checks && checks.checks ? checks : null, resources });
+    Object.assign(data, { day, health: checks && checks.checks ? checks : null, resources, tasks });
     render();
   }
 

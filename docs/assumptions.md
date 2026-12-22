@@ -382,3 +382,10 @@ Non-obvious decisions made during ccfleet implementation. Each entry: assumption
 - **Why:** On Claude Code 2.1.353, 700 characters at once arrived as typing and 900 as a paste; 4000 became four pastes, and identical ones were dropped. Pieces of 250, 400 and 500 characters were all recorded exactly. A full-length prompt takes about a second and a half to type, during which someone attached to the session could type into the same box.
 - **Recorded by:** Claude (Opus 5.6)
 - **Date:** 2026-12-21
+
+---
+
+- **Assumption:** Files in `<state dir>/tasks` are untrusted even though only the same user can write there.
+- **Why:** Their text can come from outside, such as a repo name or a server's reply. Each file is opened without following symlinks, limited to 16 KB and checked against a strict schema, and its text is only ever shown as text. A bad file is listed by name and error code and never breaks a page, so one broken job cannot hide the others.
+- **Recorded by:** Claude (Opus 5.6)
+- **Date:** 2026-12-22
