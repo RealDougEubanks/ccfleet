@@ -57,6 +57,8 @@
           <div id="peers"></div>
         </section>
 
+        <section id="tasks-section" aria-label="Scheduled Tasks to Fix" hidden></section>
+
         <section aria-labelledby="start-heading">
           <div class="section-head">
             <h2 id="start-heading">Start a Session</h2>
@@ -147,6 +149,7 @@
         </label>
         <label class="check-field"><input id="rename-claude" type="checkbox" checked /> Use the New Name in Claude (Remote Control)</label>
         <p id="rename-session" class="env-note" hidden>This project has a session running. ccfleet stops it, renames the folder, then starts it again in the same conversation. Commands left running in the background stop too. Nothing happens if claude is working or the input box holds unsent text.</p>
+        <p id="rename-tasks" class="env-note" hidden>This project has scheduled tasks that run outside ccfleet and report under the old name. After renaming, change the project name in those tasks too; until then they are listed under Tasks Without a Project.</p>
         <p id="rename-error" class="dialog-error" role="alert" hidden></p>
         <menu>
           <button id="rename-cancel" type="button">Cancel</button>

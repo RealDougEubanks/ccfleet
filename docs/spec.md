@@ -149,14 +149,14 @@ Returns the git projects in every root.
 ```json
 {
   "projects": [
-    { "name": "bookmarkminder", "root": "default", "key": "bookmarkminder", "session_name": "bookmarkminder", "has_git": true, "session_conflict": false },
-    { "name": "api", "root": "client-1", "key": "client-1/api", "session_name": "client-1-api", "has_git": true, "session_conflict": false }
+    { "name": "bookmarkminder", "root": "default", "key": "bookmarkminder", "session_name": "bookmarkminder", "has_git": true, "session_conflict": false, "task_alert": null },
+    { "name": "api", "root": "client-1", "key": "client-1/api", "session_name": "client-1-api", "has_git": true, "session_conflict": false, "task_alert": "missed" }
   ],
   "root_errors": []
 }
 ```
 
-A "project" is any direct child directory of a root that contains a `.git/` entry (file or directory, to support worktrees). A root that cannot be read is listed in `root_errors` by key and its projects are omitted; the request fails with 500 only when no root can be read. Projects still being cloned are left out.
+A "project" is any direct child directory of a root that contains a `.git/` entry (file or directory, to support worktrees). A root that cannot be read is listed in `root_errors` by key and its projects are omitted; the request fails with 500 only when no root can be read. Projects still being cloned are left out. `task_alert` is `failed` or `missed` when a [scheduled task](#scheduled-tasks) of the project is, else `null`; `GET /api/sessions` has it too.
 
 ### `GET /api/sessions`
 
@@ -412,6 +412,7 @@ Everything the project detail page shows, for one project (`?root=` as for other
 - `usage.partial` is true when the transcript is over 64 MB and only its last 8 MB were read.
 - `files` lists up to 50 entries from `git status`, with line counts from `git diff --numstat HEAD`. `null` if git fails.
 - `resources.process` sums CPU and resident memory over the pane's process tree (`ps`); `null` without a running session. `resources.disk` is `du -sk` of the folder, run in the background at most every 10 minutes; `bytes` is `null` until the first run finishes.
+- `tasks` holds the project's [scheduled tasks](#scheduled-tasks), and `project.task_alert` is as in `GET /api/projects`.
 - Each part fails on its own and comes back `null` (or empty), logged at debug level with no content.
 
 ### `POST /api/projects/:project_name/rename`
@@ -461,6 +462,24 @@ A schedule:
 - Runs missed while ccfleet was stopped are not made up. Errors: 400 invalid input, 404 unknown schedule, 422 over the limit.
 
 A schedule whose prompt was written by an agent also has `"agent": { "sender", "hop" }`. A `POST`, or a `PUT` that changes the prompt, counts as an agent's unless it carries the `Origin` header browsers send and no `X-Ccfleet-Sender`. It is refused with 403 (`AGENT_PROMPTS_OFF`, `HOP_LIMIT`) unless the project accepts prompts from agents. Each run of such a schedule is checked again, counted against the rate limits and marked like a sent prompt; a refusal is recorded as `failed` with the refusal's code. Saving a new prompt from the dashboard makes the schedule the user's. Schedules written before this field existed count as the user's.
+
+### Scheduled tasks
+
+Jobs that run outside ccfleet, from launchd, cron or systemd. Each one reports by writing `<state dir>/tasks/<id>.json`; the format is in [scheduledTasksSpec.md](scheduledTasksSpec.md). ccfleet only reads these files, at most every 2 seconds, and cannot run, pause or change a task.
+
+#### `GET /api/tasks`
+
+```json
+{
+  "tasks": [{ "version": 1, "id": "nightly", "project": "client-1/api", "name": "Nightly check", "description": "…", "scheduler": "launchd", "cron": "0 7 * * *", "grace_minutes": 30, "enabled": true, "last_run": { "started_at": "…", "finished_at": "…", "result": "ok", "summary": "…" }, "status": "ok", "next_run_at": "…", "project_found": true }],
+  "invalid": [{ "file": "old.json", "error_code": "TASK_FILE_INVALID" }]
+}
+```
+
+- `status` is `failed`, `missed`, `review`, `running`, `ok`, `waiting` (has not run yet) or `paused`. Tasks are listed in that order. There are at most 100, so the list is not paged.
+- `project_found` is false when no listed project has that key. It stays true while the project's root cannot be read.
+- `invalid` lists files that were not used: `TASK_FILE_INVALID`, `TASK_FILE_TOO_LARGE` (over 16 KB), `TASK_FILE_UNREADABLE` (also for symlinks), `TASK_ID_MISMATCH` or `TASK_LIMIT_REACHED`. Bad files never fail the request.
+- Names, descriptions and summaries come from the task. Control characters are removed; markup is not, so show them as text.
 
 ### Prompts between agents
 
@@ -719,6 +738,9 @@ Single-page app. Three sections, top to bottom:
 - Rows are read-only, with status, name, what claude is doing, and **Open** (Remote Control).
 - Active sessions also lists **Other Claude sessions in tmux** for hand-started sessions on this host.
 
+### Tasks to Fix
+- **Tasks Without a Project** and **Task Files With Problems**, on the Projects page, each shown only when there are some. Renaming a project that has tasks warns that they still report under the old name.
+
 ### Start a Session
 - A search box filters projects without a session across the roots in view (up to 50 results, each with its root chip).
 - With an empty search and two or more roots, one card per root shows its project and running counts; selecting a card lists that root's projects without a session, with the root folder, its defaults and a **Root Settings** button. With one root, the projects are listed directly.
@@ -743,6 +765,7 @@ Single-page app. Three sections, top to bottom:
 - **Pull requests:** each PR the conversation opened, with its state and check counts, or a note when `gh` is missing or failed.
 - Activity: the timeline with All, Tools, Agents and Errors filters and a count on each.
 - Agents: one row per subagent with type, status, task, tool calls, tokens and age; selecting a row shows its last six steps.
+- **Scheduled Tasks:** jobs run by launchd, cron or systemd, with status, schedule, next run and last result. Read-only, and hidden when there are none. A project with a failed or missed task has a badge in the lists too.
 - **Scheduled prompts:** each schedule's cron, next run, prompt and last result, with Run now, Edit, Pause or Resume, and Delete. **Add** opens a dialog with the cron expression (with examples), the prompt, **Start the session first if it isn't running** and **Enabled**.
 - Files changed and Conversations (the one `--continue` opens is marked).
 - Rebuilding the page on each poll keeps keyboard focus on the same control. Two columns above 820px, one below.
@@ -807,6 +830,7 @@ ccfleet/
 │   ├── eventStore.js    ← events.jsonl history
 │   ├── eventStream.js   ← Server-Sent Events
 │   ├── waitWatcher.js   ← notices when a question was answered
+│   ├── tasks.js         ← reads what jobs outside ccfleet report
 │   ├── overview.js      ← data for the dashboard and light board
 │   ├── lights.js        ← session status to stoplight
 │   ├── dayTimeline.js   ← events to working and waiting times

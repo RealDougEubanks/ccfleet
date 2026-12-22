@@ -662,6 +662,7 @@ button.small {
 
 .status-badge.needs { background: var(--needs-border); color: var(--needs-text); }
 .status-badge.working { background: var(--working-bg); color: var(--working-text); }
+.status-badge.failed { background: var(--danger); color: #fff; }
 
 .row-meta {
   flex: 1 1 160px;
@@ -983,7 +984,9 @@ section.detail-panel + section.detail-panel { margin-top: 0; }
   .tile-value { font-size: 19px; }
 }
 
-/* ---- scheduled prompts ---- */
+/* ---- scheduled tasks and prompts ---- */
+
+#tasks-section .card { margin-bottom: 20px; }
 
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .panel-head h3 { margin: 0; }

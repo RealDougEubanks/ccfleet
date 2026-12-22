@@ -16,6 +16,7 @@
 | `rename_project` | Renames a project and moves its Claude history and ccfleet state. Needs `confirm: true`; the session must be stopped. |
 | `set_start_at_boot` | Turns Start at boot on or off. |
 | `set_project_settings` | Model, effort and permission-prompt overrides (`null` inherits). |
+| `list_tasks` | Jobs run by launchd, cron or systemd, with their last result and whether one was missed. Read-only. |
 | `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule` | Scheduled prompts. Delete needs `confirm: true`. Creating one, or changing its prompt, needs a project that accepts prompts from agents. |
 | `send_prompt` | Types a prompt into a project's running session and returns a `message_id`. Needs a project that accepts prompts from agents. |
 | `wait_for_session` | Waits up to 90 seconds until the answer is finished, the session needs input, or it ends. |

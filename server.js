@@ -26,6 +26,7 @@ const { createOverview } = require('./lib/overview');
 const { prStatuses } = require('./lib/prStatus');
 const projectDetail = require('./lib/projectDetail');
 const schedules = require('./lib/schedules');
+const { createTasks } = require('./lib/tasks');
 const { createScheduler } = require('./lib/scheduler');
 const { createDelivery } = require('./lib/promptDelivery');
 const { createProjectStatus } = require('./lib/projectStatus');
@@ -458,8 +459,9 @@ app.get('/api/projects', async (_req, res, next) => {
       logger.warn({ event: 'root_unreadable', root, err: error.message }, 'a root could not be read');
     }
     if (rootErrors.length === roots.length) throw rootErrors[0].error;
+    const alerts = await tasks.alerts();
     res.json({
-      projects: projects.filter((p) => !repos.isCloning(p.key)),
+      projects: projects.filter((p) => !repos.isCloning(p.key)).map((p) => ({ ...p, task_alert: alerts.get(p.key) ?? null })),
       root_errors: rootErrors.map((e) => e.root),
     });
   } catch (err) {
@@ -511,8 +513,27 @@ async function fleetSessions() {
 
 app.get('/api/sessions', async (_req, res, next) => {
   try {
-    const { sessions, others } = await fleetSessions();
-    res.json({ sessions, other_sessions: others });
+    const [{ sessions, others }, alerts] = await Promise.all([fleetSessions(), tasks.alerts()]);
+    res.json({ sessions: sessions.map((s) => ({ ...s, task_alert: alerts.get(s.key) ?? null })), other_sessions: others });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- scheduled tasks ----
+
+const tasks = createTasks({ logger });
+
+app.get('/api/tasks', async (_req, res, next) => {
+  try {
+    const [{ tasks: list, invalid }, { projects, rootErrors }] = await Promise.all([tasks.list(), listAllProjects(getRoots())]);
+    const known = new Set(projects.map((p) => p.key));
+    // A project in a root that can't be read now is not reported as gone.
+    const unread = new Set(rootErrors.map((e) => e.root));
+    res.json({
+      tasks: list.map((t) => ({ ...t, project_found: known.has(t.project) || unread.has(parseProjectKey(t.project).rootKey) })),
+      invalid,
+    });
   } catch (err) {
     next(err);
   }
@@ -664,19 +685,22 @@ app.get('/api/projects/:project_name/detail', async (req, res, next) => {
         return null;
       })
       : null;
-    const [overrides, remoteControlName, detail, projectSchedules] = await Promise.all([
+    const [overrides, remoteControlName, detail, projectSchedules, allTasks, alerts] = await Promise.all([
       tmux.effectiveOverrides(project),
       tmux.remoteControlNameFor(project).catch(() => null),
       projectDetail.buildDetail(project, { sessionRunning: Boolean(session), panePid, logger }),
       schedules.listSchedules(project.key),
+      tasks.list(),
+      tasks.alerts(),
     ]);
     res.json({
-      project: { name: project.name, root: project.root.key, key: project.key, session_name: project.sessionName, session_conflict: conflict },
+      project: { name: project.name, root: project.root.key, key: project.key, session_name: project.sessionName, session_conflict: conflict, task_alert: alerts.get(project.key) ?? null },
       session,
       settings: { ...globalClaudeSettings(), ...overrides },
       overrides,
       remote_control_name: remoteControlName,
       schedules: projectSchedules,
+      tasks: allTasks.tasks.filter((t) => t.project === project.key),
       watchdog: watchdog.status(project.key),
       ...detail,
       terminal_preview: preview,
