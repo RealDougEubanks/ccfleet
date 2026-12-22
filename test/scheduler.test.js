@@ -66,6 +66,46 @@ test('runNow skips when no session is running unless asked to start one', async 
   assert.equal(h.calls.started, 1);
 });
 
+test('a started session gets its prompt only once its input box is on screen', async () => {
+  const { deps, calls } = harness({ session: null });
+  let looks = 0;
+  deps.hasInputBox = async () => (looks += 1) >= 3;
+  const { sendPrompt } = deps;
+  deps.sendPrompt = async (...args) => {
+    assert.equal(looks, 3);
+    return sendPrompt(...args);
+  };
+  assert.equal((await createScheduler(deps).runNow(schedule({ start_if_stopped: true }))).result, 'sent');
+  assert.equal(calls.sent.length, 1);
+});
+
+test('a failed look at a starting session is logged and tried again', async () => {
+  const { deps, calls } = harness({ session: null });
+  let looks = 0;
+  deps.hasInputBox = async () => {
+    looks += 1;
+    if (looks === 1) throw Object.assign(new Error('Command failed: tmux secret text'), { code: 1, cmd: 'tmux secret text', stderr: "can't find pane: app\n" });
+    return true;
+  };
+  assert.equal((await createScheduler(deps).runNow(schedule({ start_if_stopped: true }))).result, 'sent');
+  assert.deepEqual(calls.logs[0], { event: 'schedule_start_check_failed', schedule_id: 'abcdefabcdef', name: 'Error', code: 1, detail: "can't find pane: app" });
+});
+
+test('a failed tmux command is recorded as such, and its arguments are never logged', async () => {
+  const { deps, calls } = harness();
+  deps.sendPrompt = async () => { throw Object.assign(new Error('Command failed: tmux send-keys run checks'), { code: 1, cmd: 'tmux send-keys run checks', stderr: 'no current target\n' }); };
+  assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'failed', error_code: 'COMMAND_FAILED' });
+  assert.equal(calls.logs[0].detail, 'no current target');
+  assert.ok(!JSON.stringify(calls.logs).includes('run checks'));
+});
+
+test('an unexpected error is logged with its message', async () => {
+  const { deps, calls } = harness();
+  deps.readActivity = async () => { throw new TypeError('x is not a function'); };
+  assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'failed', error_code: 'ERROR' });
+  assert.deepEqual([calls.logs[0].name, calls.logs[0].detail], ['TypeError', 'x is not a function']);
+});
+
 test('runNow gives up when a started session never becomes ready', async () => {
   const { deps } = harness({ session: null, startOk: false });
   let t = 0;
@@ -73,10 +113,18 @@ test('runNow gives up when a started session never becomes ready', async () => {
   assert.deepEqual(await createScheduler(deps).runNow(schedule({ start_if_stopped: true })), { result: 'skipped_not_ready', error_code: 'START_TIMEOUT' });
 });
 
+test('a scheduler with a missing dependency is refused at startup', () => {
+  for (const name of ['resolveProject', 'getSession', 'readActivity', 'startSession']) {
+    const { deps } = harness();
+    delete deps[name];
+    assert.throws(() => createScheduler(deps), new RegExp(name));
+  }
+});
+
 test('runNow records failures with the error code', async () => {
   const { deps, calls } = harness({ sendError: 'ETIMEDOUT' });
   assert.deepEqual(await createScheduler(deps).runNow(schedule()), { result: 'failed', error_code: 'ETIMEDOUT' });
-  assert.equal(calls.logs[0].result, 'failed');
+  assert.deepEqual(calls.logs.map((l) => [l.event, l.result ?? l.code]), [['schedule_run_error', 'ETIMEDOUT'], ['schedule_run', 'failed']]);
 });
 
 test('start plans the next due time for enabled schedules only', async () => {
